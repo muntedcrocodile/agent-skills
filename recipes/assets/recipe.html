@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · Recipes</title>
+<meta name="description" content="{{summary}}">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body class="recipe-page" data-slug="{{slug}}">
+<nav class="topbar" aria-label="Recipe tools">
+  <a class="back" href="../">← All recipes</a>
+  <span class="tools">
+    <button type="button" id="reset" class="tool">Clear ticks</button>
+    <button type="button" id="wake" class="tool" aria-pressed="false" hidden>Keep screen on</button>
+  </span>
+</nav>
+<main class="wrap">
+  <header class="recipe-head">
+    <p class="eyebrow">{{tags}}</p>
+    <h1>{{title}}</h1>
+    <p class="summary">{{summary}}</p>
+    <dl class="meta">{{meta}}</dl>
+  </header>
+  <div class="recipe-body">
+    <section class="ingredients" aria-labelledby="ingredients-heading">
+      <h2 id="ingredients-heading">Ingredients</h2>
+      {{ingredients}}
+    </section>
+    <section class="method" aria-labelledby="method-heading">
+      <h2 id="method-heading">Method</h2>
+      <ol class="steps">
+{{method}}
+      </ol>
+      {{sections}}
+    </section>
+  </div>
+</main>
+<script src="../recipe.js"></script>
+</body>
+</html>

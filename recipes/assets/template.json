@@ -1,0 +1,47 @@
+{
+  "title": "Recipe template",
+  "slug": "template",
+  "summary": "The layout every recipe in this collection follows. Replace each placeholder with the real dish.",
+  "serves": "number of people",
+  "time": "total active and waiting time",
+  "tags": ["the standard"],
+  "ingredients": [
+    {
+      "group": "Group name (optional, e.g. Sauce)",
+      "items": [
+        {"id": "first", "qty": "[quantity + unit]", "name": "[ingredient]", "prep": "[preparation, e.g. grated]"},
+        {"id": "second", "qty": "[quantity + unit]", "name": "[ingredient]", "note": "[short note: substitutes, brand, why it matters]"}
+      ]
+    },
+    {
+      "group": "Another group",
+      "items": [
+        {"id": "sub", "qty": "1 batch", "name": "[sub-recipe]", "recipe": "template", "note": "Links to its own recipe page."},
+        {"id": "extra", "qty": "[quantity + unit]", "name": "[ingredient]", "optional": true},
+        {"id": "salt", "qty": "", "name": "Salt", "prep": "to taste"}
+      ]
+    }
+  ],
+  "method": [
+    {"title": "Optional step title", "text": "One action per step. Every ingredient is named with its quantity, e.g. combine {first} with {second}."},
+    {"text": "Partial amounts say how much: add {first:half the [ingredient] (e.g. 50 g)} now and keep the rest."},
+    {"text": "Make {sub} first, then stir in {extra} if using."},
+    {"text": "Give cues and times: cook for [time] until [visible sign of doneness]. Season with {salt:salt, to taste}."}
+  ],
+  "sections": [
+    {
+      "heading": "The standard",
+      "items": [
+        "Ingredients come first, each with a quantity and unit (metric first). Only seasoning may be “to taste”.",
+        "The method is numbered, one action per step, in the order you cook.",
+        "Whenever a step uses an ingredient, it states the quantity used in that step.",
+        "Steps include heat level, times and the visual cue that tells you the step is done.",
+        "Tips, troubleshooting and the science go in notes after the method, never inside a step."
+      ]
+    },
+    {
+      "heading": "Notes",
+      "text": "Optional sections such as Troubleshooting, Storage or Why it works go here."
+    }
+  ]
+}

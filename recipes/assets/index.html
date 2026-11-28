@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipes</title>
+<meta name="description" content="Recipe index">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="index-page">
+<main class="wrap">
+  <header class="index-head">
+    <h1>Recipes</h1>
+    <p class="count">{{count}}</p>
+    <label class="search">
+      <span class="visually-hidden">Search recipes</span>
+      <input id="search" type="search" placeholder="Search by name or ingredient" autocomplete="off">
+    </label>
+  </header>
+  <ul class="cards" id="cards">
+{{cards}}
+  </ul>
+  <p class="empty" id="empty" hidden>No recipes match that search.</p>
+  <footer class="index-foot">
+    <a href="template/">Recipe template: the standard every recipe follows</a>
+  </footer>
+</main>
+<script src="recipe.js"></script>
+</body>
+</html>

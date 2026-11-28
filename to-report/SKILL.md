@@ -1,10 +1,10 @@
 ---
-name: html-publish
-description: Create and publish a standalone HTML file, explanation, comparison, or interactive visualization as a link the user can easily access or share. Use when HTML helps communicate the result or the user asks for an HTML doc or says "publish".
+name: to-report
+description: Create a standalone HTML report, explanation, comparison, or interactive visualization and publish it as a tailnet link the user can open or share. Use when the user asks for a report, an HTML doc, "to-report", or says "publish", or when HTML helps communicate the result.
 license: AGPL-3.0-only
 ---
 
-# HTML publish
+# To report
 
 Create an HTML artifact, save it, and publish it using the sibling
 [`tailscale-share`](../tailscale-share/SKILL.md) skill. Read that skill before

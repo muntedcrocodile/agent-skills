@@ -29,7 +29,7 @@ any useful link. A successful JSON result includes `status: sent` and an
 After sending, acknowledge delivery briefly in the current conversation.
 
 For a **complex or long breakdown**, create a standalone HTML file with the
-sibling [`html-publish`](../html-publish/SKILL.md) skill, publish it using
+sibling [`to-report`](../to-report/SKILL.md) skill, publish it using
 [`tailscale-share`](../tailscale-share/SKILL.md), and send a brief summary plus
 the verified HTTPS link in Matrix. Do this instead of pasting a large report or
 splitting it into many messages. Keep publishing private to the tailnet unless the user

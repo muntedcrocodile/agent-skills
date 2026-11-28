@@ -13,7 +13,7 @@ and pinned revisions.
 | [jev](jev/SKILL.md) | Delegate typed semantic decisions and batches to Jev, with a portable Python client. |
 | [reference-projects](reference-projects/SKILL.md) | Locate, clone, and safely refresh reference checkouts for code inspection. |
 | [tailscale-share](tailscale-share/SKILL.md) | Publish static artifacts privately through Serve or publicly through Funnel. |
-| [html-publish](html-publish/SKILL.md) | Build a Tailwind v4 HTML artifact and publish a clickable link. |
+| [to-report](to-report/SKILL.md) | Build a Tailwind v4 HTML report and publish a clickable tailnet link. |
 | [recipes](recipes/SKILL.md) | Write recipes to a standard (quantities in every method step) and publish them as an indexed HTML site. |
 | [journal](journal/SKILL.md) | Track items (bugs, follow-ups, ideas, decisions) in a per-project journal with statuses, published as a stable HTML link. |
 | [matrix-notify](matrix-notify/SKILL.md) | Send personal Matrix notifications and tailnet links, including in encrypted rooms. |

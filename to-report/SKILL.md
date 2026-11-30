@@ -49,6 +49,8 @@ manifests from the publication bundle.
    interactions, and console/network errors. Without a browser, inspect the
    markup and links and disclose the limits of validation.
 3. Use `tailscale-share` skill to publish what you need to publish.
+   For a public report, publish with `--public` and no `--name` so its link
+   is unlisted.
 4. Return a short Markdown link to the page and identify tailnet/public access.
    Use the URL the helper prints: the folder URL ending in `/`, never a link
    ending in `index.html`.

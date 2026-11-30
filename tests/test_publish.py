@@ -4,9 +4,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +38,8 @@ elif args[:1] in (["serve"], ["funnel"]):
         config.setdefault("TCP", {})[port] = {"HTTPS": True}
         config.setdefault("Web", {})[key] = {"Handlers": {"/": {"Path": args[-1]}}}
         config.setdefault("AllowFunnel", {})[key] = args[0] == "funnel"
+        if args[0] == "funnel":
+            state["root_index_when_funneled"] = os.path.isfile(os.path.join(args[-1], "index.html"))
 else:
     sys.exit("Unexpected arguments: " + repr(args))
 state_path.write_text(json.dumps(state))
@@ -196,6 +200,72 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Expected tailnet"):
                 publisher.identity()
             self.assertEqual(publisher.share_root(), self.base / "configured")
+
+    def test_public_root_gets_blank_index_before_funnel_is_enabled(self) -> None:
+        publisher.publish(self.source, "public-report", public=True)
+        index = self.base / "shares/public/index.html"
+        self.assertEqual(index.read_text(), publisher.ROOT_INDEX)
+        self.assertTrue(self.state()["root_index_when_funneled"])
+        self.assertFalse((self.base / "shares/tailnet/index.html").exists())
+        self.assertEqual(sorted(path.name for path in (self.base / "shares").iterdir()), ["public"])
+
+    def test_existing_public_root_index_is_preserved_and_restored_if_removed(self) -> None:
+        public = self.base / "shares/public"
+        public.mkdir(parents=True)
+        (public / "index.html").write_text("<p>Nothing here</p>")
+        publisher.ensure_endpoint(public=True)
+        self.assertEqual((public / "index.html").read_text(), "<p>Nothing here</p>")
+        (public / "index.html").unlink()
+        publisher.publish(self.source, public=True)
+        self.assertEqual((public / "index.html").read_text(), publisher.ROOT_INDEX)
+
+    def test_public_root_index_symlink_is_rejected(self) -> None:
+        public = self.base / "shares/public"
+        public.mkdir(parents=True)
+        (public / "index.html").symlink_to(self.source)
+        with self.assertRaisesRegex(RuntimeError, "symlink"):
+            publisher.ensure_endpoint(public=True)
+
+    def test_public_publish_without_name_uses_unguessable_slug(self) -> None:
+        first = publisher.publish(self.source, public=True)
+        second = publisher.publish(self.source, public=True)
+        pattern = r"https://test\.example\.ts\.net:8443/([0-9a-f]{32})/report%20with%20spaces\.html"
+        self.assertRegex(first, pattern)
+        self.assertNotEqual(first, second)
+        slug = re.fullmatch(pattern, first).group(1)
+        self.assertTrue((self.base / "shares/public" / slug / self.source.name).is_file())
+
+    def test_generated_slug_never_reuses_an_existing_folder(self) -> None:
+        taken = self.base / "shares/public" / ("a" * 32)
+        taken.mkdir(parents=True)
+        with patch.object(publisher, "random_slug", side_effect=["a" * 32, "b" * 32]):
+            url = publisher.publish(self.source, public=True)
+        self.assertIn("/" + "b" * 32 + "/", url)
+        self.assertEqual(list(taken.iterdir()), [])
+
+    def test_tailnet_publish_and_replace_still_require_a_name(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "--name is required"):
+            publisher.publish(self.source)
+        with self.assertRaisesRegex(RuntimeError, "--name is required"):
+            publisher.publish(self.source, public=True, replace=True)
+        self.assertEqual(self.state()["calls"], [])
+
+    def test_public_root_check_rejects_a_listing(self) -> None:
+        publisher.ensure_endpoint(public=True)
+        url = "https://test.example.ts.net:8443/abc/"
+
+        def serve(body: bytes):
+            response = unittest.mock.MagicMock()
+            response.__enter__.return_value.read.side_effect = lambda size=-1: body[:size]
+            return response
+
+        with patch.object(publisher, "urlopen", return_value=serve(publisher.ROOT_INDEX.encode())) as fetch:
+            publisher.verify_public_root(url)
+        self.assertEqual(fetch.call_args.args[0], "https://test.example.ts.net:8443/")
+        listing = b'<!doctype html>\n<pre>\n<a href="abc/">abc/</a>\n</pre>\n'
+        with patch.object(publisher, "urlopen", return_value=serve(listing)):
+            with self.assertRaisesRegex(RuntimeError, "may list publications"):
+                publisher.verify_public_root(url)
 
 
 if __name__ == "__main__":

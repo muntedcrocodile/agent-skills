@@ -25,7 +25,7 @@ python3 /path/to/tailscale-share/scripts/publish.py publish /absolute/path/repor
 python3 /path/to/tailscale-share/scripts/publish.py publish /absolute/path/static-site --name project-plan
 ```
 
-Use a distinct lowercase slug for each publication. Directories preserve relative
+Tailnet publishes require `--name`; use a distinct lowercase slug for each. Directories preserve relative
 assets; put `index.html` at the root for a site. A site or a lone `index.html` is
 linked by its folder URL ending in `/` (for example `https://host:8444/report/`).
 Share exactly the URL the helper prints; never append `index.html` to it. The helper copies the artifact,
@@ -49,10 +49,26 @@ and online. A background Serve configuration persists across daemon restarts.
 When the user asks for internet/public access, add `--public` to the publish
 command. This uses Funnel on port 8443 with the separate directory
 `~/Public/agent-share/public`. Anyone with the link can access it, without joining
-the tailnet. Public mode shares every artifact in that directory. Include only
-the requested artifact and its dependencies. Never Funnel the tailnet folder or
-the parent `agent-share` folder. No extra confirmation is needed when the user
-has already requested public publishing.
+the tailnet. Include only the requested artifact and its dependencies. Never
+Funnel the tailnet folder or the parent `agent-share` folder. No extra
+confirmation is needed when the user has already requested public publishing.
+
+Public links are unlisted. Omit `--name` for a public publish: the helper picks
+a random 32-character slug, so the URL cannot be guessed or enumerated.
+
+```bash
+python3 /path/to/tailscale-share/scripts/publish.py publish /absolute/path/site --public
+```
+
+Give `--name` with `--public` only when the user wants a memorable public URL,
+and tell them anyone can guess it. The helper also keeps a blank `index.html` at
+the public root (Tailscale lists any folder without one and cannot turn listings
+off), creating it before Funnel is enabled and on every public `init` or
+publish, then checks the live root is not a listing. Never delete that file. A
+publication folder without its own `index.html` still lists its files, which is
+visible only to people who hold its link. Unlisted is not access control: anyone
+given or forwarding the link can open it, so do not publish private material
+publicly.
 
 Funnel requires HTTPS, MagicDNS, and the user's Funnel permission in tailnet
 policy. If unavailable, report the specific prerequisite; do not edit tailnet
@@ -68,7 +84,7 @@ python3 /path/to/tailscale-share/scripts/publish.py stop --public
 ```
 
 Remove a publication by deleting its named subdirectory, then check that its URL
-returns 404. Stopping an endpoint retains files; starting it again re-shares them.
+returns 404. Leave the public root `index.html` in place. Stopping an endpoint retains files; starting it again re-shares them.
 Do not use `tailscale serve reset` or `tailscale funnel reset`, which affect other
 applications. The helper refuses unrelated routes on its ports, symlinks, hidden
 files, and non-regular files. Inspect bundles for secrets before publishing.

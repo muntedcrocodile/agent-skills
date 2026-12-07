@@ -1,0 +1,4 @@
+# Local credentials for the bundled client; never commit.
+.env
+.env.*
+!.env.example

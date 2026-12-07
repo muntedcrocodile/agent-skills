@@ -61,6 +61,7 @@ Run the bundled client from wherever it is installed, then consume `response.ans
 ## Bundled client contract
 
 - `--input FILE` (default `-`: stdin); `--output FILE` (default stdout); `--validate-only` checks locally without credentials/network.
+- Credential: `OPENROUTER_API_KEY` from the environment, otherwise only that variable from the skill's own `jev/.env` (owner-only, mode 0600, git-ignored).
 - `--model ID` must agree with a model already in the payload. Otherwise the payload model wins, then `JEV_MODEL`, then `typesafe/jev-1.14`.
 - `--expected-model SNAPSHOT` or `JEV_EXPECTED_SNAPSHOT` requires an exact returned model match. Without a pin the actual model is retained; release snapshots may differ from the requested alias. Pin for repeatability after checking an actual authorized response, not by silently changing model/provider.
 - `--timeout SECONDS` defaults to 30 per network operation. No automatic retry. Successful output is `{ "response": <native response>, "metrics": {"requests": 1, "questions": N, "http_elapsed_s": ...} }`.

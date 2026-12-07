@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import stat
 import sys
 import time
 import urllib.error
@@ -14,6 +15,11 @@ ENDPOINT = "https://openrouter.ai/api/alpha/decisions"
 DEFAULT_MODEL = "typesafe/jev-1.14"
 MAX_REQUEST = 32 * 1024 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
+KEY_NAME = "OPENROUTER_API_KEY"
+# The skill's own .env, beside SKILL.md. resolve() follows the symlinks that
+# Claude Code, Codex and OpenCode use, so every harness finds the same file.
+SKILL_ENV = Path(__file__).resolve().parent.parent / ".env"
+MAX_ENV = 64 * 1024
 
 
 class JevError(Exception):
@@ -135,6 +141,48 @@ def safe_metadata(value):
     return result
 
 
+def env_file_key(path=None):
+    """Read only KEY_NAME from a private .env; never echo the file's contents."""
+    path = path or SKILL_ENV
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise JevError("unreadable_credential_file", requests=0, path=str(path)) from None
+    with os.fdopen(descriptor, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise JevError("insecure_credential_file", requests=0, path=str(path), hint="Must be a regular file.")
+        if (hasattr(os, "geteuid") and info.st_uid != os.geteuid()) or info.st_mode & 0o077:
+            raise JevError("insecure_credential_file", requests=0, path=str(path), hint="Must be owned by you with mode 0600.")
+        raw = source.read(MAX_ENV + 1)
+    if len(raw) > MAX_ENV:
+        raise JevError("invalid_credential_file", requests=0, path=str(path))
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeError:
+        raise JevError("invalid_credential_file", requests=0, path=str(path)) from None
+    key = None
+    for line in lines:
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        name, separator, value = line.partition("=")
+        if not separator or name.strip() != KEY_NAME:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        key = value
+    return key or None
+
+
+def credential(path=None):
+    """Prefer the process environment, then the skill's own .env."""
+    return os.environ.get(KEY_NAME) or env_file_key(path)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -142,7 +190,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def decide(payload, body, key, timeout, expected_model=None, opener=None):
     if not key or not key.strip():
-        raise JevError("missing_credential", requests=0, hint="Provide OPENROUTER_API_KEY through the process environment.")
+        raise JevError("missing_credential", requests=0, hint=f"Set {KEY_NAME} in the process environment or in {SKILL_ENV} (mode 0600).")
     if "\n" in key or "\r" in key:
         raise JevError("invalid_credential", requests=0)
     opener = opener or urllib.request.build_opener(NoRedirect())
@@ -200,11 +248,12 @@ def main(argv=None):
         if args.validate_only:
             result = {"valid": True, "model": payload["model"], "questions": len(payload["questions"]), "request_bytes": len(body), "requests": 0}
         else:
+            key = credential()
             # Reserve output before spending; never overwrite existing files or follow symlinks.
             if args.output:
                 destination = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 created = True
-            result = decide(payload, body, os.environ.get("OPENROUTER_API_KEY"), args.timeout, args.expected_model)
+            result = decide(payload, body, key, args.timeout, args.expected_model)
         text = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
         if destination is not None:
             with os.fdopen(destination, "w", encoding="utf-8") as output:

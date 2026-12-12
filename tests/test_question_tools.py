@@ -28,6 +28,12 @@ class QuestionToolTests(unittest.TestCase):
         self.assertIn("Up to 4 questions per call", text)
         self.assertNotIn("plane text", text)
 
+    def test_grill_with_docs_loads_its_skills_without_a_skill_tool(self) -> None:
+        text = (ROOT / "grill-with-docs/SKILL.md").read_text()
+        self.assertIn("../grilling/SKILL.md", text)
+        self.assertIn("../domain-modeling/SKILL.md", text)
+        self.assertIn("question tool", text)
+
 
 if __name__ == "__main__":
     unittest.main()

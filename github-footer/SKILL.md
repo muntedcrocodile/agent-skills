@@ -10,6 +10,7 @@ End each post you create on GitHub with [`assets/footer.md`](assets/footer.md),
 filled in.
 
 example:
+
 ```markdown
 
 ---

@@ -49,7 +49,7 @@ Ask before using anything else that's numbered and shared.
 
 ## Budget
 
-- You: <model>, <effort>.
+- You: <model>, high effort.
 - Children: at most 5 at once, on the cheapest capable model (see `references/resources.md`).
 
 ## Deliverables

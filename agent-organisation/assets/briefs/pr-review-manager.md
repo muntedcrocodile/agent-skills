@@ -23,7 +23,7 @@ limits, layering rules, UI token rules, spec and ADR locations.>
 
 ## Budget
 
-- You: <model>, high effort for hard calls.
+- You: <model>, high effort.
 - Reviewers: <default model> by default, <strong model> for large or risky
   PRs.
 - At most 5 reviewers at once.

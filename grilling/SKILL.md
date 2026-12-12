@@ -5,9 +5,31 @@ description: Grill the user relentlessly about a plan, decision, or idea. Use wh
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Put the whole frontier to the user in each round, with your recommended answer to every question, then wait for the answers before the next round.
 
-Format a round like so:
+## Ask with the question tool
+
+Ask every round through your harness's built-in question tool. Do not type the questions into your reply when the tool is available; the user answers faster by picking an option, and a plain-text list is easy to skim past.
+
+| Harness | Question tool |
+| --- | --- |
+| Claude Code | `AskUserQuestion` |
+| Codex | `request_user_input` (Plan mode; Default mode only when the `default_mode_request_user_input` feature is on) |
+| OpenCode | `question` |
+
+Under another harness, use whichever tool it provides for asking the user a structured question.
+
+Map a round onto the tool like this:
+
+- **Up to 4 questions per call** (3 in Codex). If the frontier is larger, ask the most consequential ones first. When those answers come back, check whether they change the rest of the frontier before you ask the next batch.
+- **Each question:** a short header (12 characters or fewer), a question of one or two sentences, and 2-4 options (2-3 in Codex).
+- **Recommended option first,** with " (Recommended)" at the end of its label.
+- **Concise options:** a label of a few words, with the trade-off in its description. The tool adds a free-text "Other" answer itself, so don't add one.
+- **Context goes before the call.** If a question needs background (what you found, why it matters), give it in a short message before the call, not in the question text.
+
+## Fallback: plain text
+
+Use this only when no question tool is available in the current harness or mode: it is missing from your tools, the call is refused as unavailable (for example in a sub-agent or a non-interactive run), or it returns no answers because the question could not be shown. Then ask the same round in plain text. Number each question, give your recommended answer, and word each question so "yes" accepts your recommendation:
 
 ```
 ❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
@@ -21,11 +43,9 @@ Format a round like so:
 ➡️ <your recommended answer>
 ```
 
-Always use the built in question asking tool when available if no such tool is present ask in plane text.
+## Between rounds
 
-Word each question so "yes" accepts your recommended answer.
-
-Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
+Each round of answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent via t3 to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.
 

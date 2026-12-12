@@ -17,7 +17,11 @@ Recommend the stack you think best fits this use case. Explain the consequential
 tradeoffs and what runs in the browser versus on a server. Present the proposed
 framework, rendering mode, data/backend choice, and hosting approach to the user
 **before scaffolding, installing dependencies, or implementing the site**. Ask
-for their view or agreement; wait for the response. Read-only inspection and
+for their view or agreement; wait for the response. Explain the proposal in your
+message, then ask with the harness's question tool if it has one (Claude Code
+`AskUserQuestion`, Codex `request_user_input`, OpenCode `question`), with your
+recommended stack as the first option labelled "(Recommended)" and the main
+alternatives after it. Otherwise ask in plain text. Read-only inspection and
 research may continue. Existing explicit stack approval in this conversation
 satisfies this step; do not ask again unless the proposal materially changes.
 

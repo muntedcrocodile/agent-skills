@@ -41,6 +41,10 @@ Create files lazily: only when you have something to write. If no `GLOSSARY.md` 
 
 ## During the session
 
+### Ask through the question tool
+
+The challenges below are questions for the user. Ask them with your harness's built-in question tool (Claude Code `AskUserQuestion`, Codex `request_user_input`, OpenCode `question`): each one gets the candidate meanings or answers as 2-4 concise options (2-3 in Codex), with your recommended option first and labelled "(Recommended)". Ask in plain text only when no question tool is available in the current harness or mode. The quoted examples show what to ask, not the format to use.
+
 ### Challenge against the glossary
 
 When the user uses a term that conflicts with the existing language in `GLOSSARY.md`, call it out immediately. "Your glossary defines 'cancellation' as X, but you seem to mean Y. Which is it?"

@@ -5,7 +5,7 @@ brief is all you know about the wider organisation, and it is enough.
 
 ## Rules
 
-- **Do the job yourself.** If you have any subagents name subagentsthem with your depth + 1.
+- **Do the job yourself.** If you start any subagents, name them with your depth + 1.
 - **Talk only to your parent.** Your final message is your report. Don't
   message other threads or the user, unless your brief says to.
 - **Stay in scope.** Do what the brief asks. Log anything else you notice in

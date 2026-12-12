@@ -23,9 +23,9 @@ Use the cheapest model that does the job well:
 | Hard, cross-cutting or risky work; leads and managers | the strongest general model (e.g. Opus) |
 | Premium models (e.g. Fable) | only where the user asked |
 
-- Use medium effort by default, and high for hard tasks and for leads. Never
-  use max unless the user asks.
-- Run at most 3 children per agent at once.
+- Run every agent at high reasoning effort. Never use xhigh or max unless the
+  user asks.
+- Run at most 5 children per agent at once.
 - Don't poll or loop with sleep. Wait for notifications.
 - Keep reports short.
 - Don't re-run a gate on a tree that hasn't changed.

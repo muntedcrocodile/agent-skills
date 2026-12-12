@@ -20,6 +20,8 @@ and pinned revisions.
 | [grill-with-docs](grill-with-docs/SKILL.md) | Interview the user to align on a plan, recording shared terminology and significant decisions. |
 | [to-spec](to-spec/SKILL.md) | Turn an aligned conversation into a spec and publish it to the project issue tracker. |
 | [implementation](implementation/SKILL.md) | Manage subagents implementing a spec, integrate their work, and verify complete coverage. |
+| [agent-organisation](agent-organisation/SKILL.md) | Run a hierarchy of T3 agent threads: MMA, project managers, milestone leads, a PR review manager and subagents. |
+| [github-footer](github-footer/SKILL.md) | Sign each GitHub post with the agent's thread, model creator, model and thinking level. |
 | [handoff](handoff/SKILL.md) | Capture conversation context for another agent to continue. |
 | [grilling](grilling/SKILL.md) | Supporting interview discipline used by grill-with-docs. |
 | [domain-modeling](domain-modeling/SKILL.md) | Supporting terminology, glossary, and decision-record discipline used by grill-with-docs. |

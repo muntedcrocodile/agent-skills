@@ -29,7 +29,7 @@ and pinned revisions.
 ## Model routing
 
 Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra` for all other work,
 including orchestration, implementation and fixes. For both, set
 `reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
 permissions. If the required model or options are unavailable, stop and

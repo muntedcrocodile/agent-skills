@@ -5,11 +5,21 @@ license: AGPL-3.0-only
 ---
 
 Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
+and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra`
+for all other work at every depth, including orchestration, implementation
+and fixes. Design and coordination also use Astra. Both models use
 `reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback.
+permissions. No unasked fallback.
+If a selection is unavailable, stop and report it unless the owner explicitly
+overrides it for that scope. Include these rules in every child, reviewer
+and handoff brief.
+
+At every depth you may seek approval from your immediate superior. Route
+routine requests one level at a time, without going straight to the owner.
+A superior may approve only within delegated scope and authority, or defer
+to their own superior when the matter is too complex, uncertain or out of
+scope. Delegation cannot expand authority. Respect explicit owner constraints,
+owner-reserved decisions and actual permissions. All holds remain in force.
 
 # Agent organisation
 
@@ -62,9 +72,9 @@ Templates are in [assets/](assets/).
   - They are started with `delegate_task` (or the harness's native subagent
     tool) by the agent above them.
   - Each does one bounded job and reports back to that agent only.
-- **The user is also depth 0.** Agents reach the user by asking a question in
-  their own thread, with the harness's question tool, and the user answers
-  there.
+- **The user is also depth 0.** MMA reports to the owner. Project and Fleet
+  managers report to MMA. Leads and review managers report to their project
+  manager. Each subagent reports to its parent, however deep the chain runs.
 
 ## Naming
 
@@ -90,10 +100,11 @@ its manager.
 | --- | --- |
 | 0: user | Anyone, but usually MMA for system matters, the project manager for project matters, and a milestone lead during its grilling. |
 | 0: MMA | The user; `1:` project managers and the Fleet manager; its own subagents. |
-| 1: Project manager | The user; MMA (system-level matters only); its `2:` milestone leads; its `2:` PR review manager. |
+| 1: Project manager | The user; MMA (system matters and approval requests); its `2:` milestone leads; its `2:` PR review manager. |
 | 2: PR review manager | `2:` milestone leads about their PRs; the `1:` project manager (ready PRs, escalations, broken CI); GitHub and CI; its `3:` reviewers. |
 | 2: Milestone lead | The user (grilling, taste decisions); the `1:` project manager (spec approval, go, blockers, final report); the `2:` PR review manager (its PRs); its `3:` subagents. |
-| 3: Subagent | Its parent only. |
+| 1: Fleet manager | MMA and its own agents. |
+| 3 and deeper: Subagent | Its parent only. |
 
 A milestone lead doesn't message another lead about new work. For a question
 about a shared interface it may ask that lead directly, and tells the project
@@ -114,6 +125,21 @@ manager what was agreed.
   arrives as a notification. A manager waiting on another top-level thread
   ends its turn, and the other thread messages it when ready.
 
+## Approval requests
+
+Use your existing authority for routine decisions you own. When you need
+approval, ask your immediate superior, even if you can contact the user.
+Send the proposed action, its limits, the relevant evidence and any holds.
+If the decision travels further, each superior passes it up one level and
+relays the answer back down with its scope intact. Keep the affected action
+paused until the required authority and permissions are present. A scoped
+approval for one action never authorises a wider release.
+
+For example, a reviewer asks its review manager. That manager may decide
+within its remit or ask the project manager, who can defer to MMA. Only
+MMA takes an unresolved routine escalation to the owner. A direct user
+conversation about requirements or taste can continue in the assigned role.
+
 ## What only the user decides
 
 Escalate these, with a recommendation, and never decide them yourself:
@@ -125,10 +151,11 @@ Escalate these, with a recommendation, and never decide them yourself:
 - secrets and credentials (use `request_secret`, never chat);
 - deleting work that isn't committed and merged.
 
-The agent that owns the matter asks the user in its own thread. A manager
-relays an item only when it owns that item. Technical decisions inside a
-milestone belong to its lead. Cross-milestone technical decisions belong to
-the project manager. Cross-project and system decisions belong to MMA.
+Only the owner can settle reserved matters. Use any explicit owner-required
+channel. Otherwise route approval requests through the chain above. Use the
+question tool when an owner decision is needed. Technical decisions inside a
+milestone belong to its lead, cross-milestone decisions to the project manager
+and system decisions to MMA, each within delegated authority.
 
 ## Rules for every agent
 

@@ -1,11 +1,21 @@
 # Milestone lifecycle
 
 Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
+and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra`
+for all other work at every depth, including orchestration, implementation
+and fixes. Design and coordination also use Astra. Both models use
 `reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback.
+permissions. No unasked fallback.
+If a selection is unavailable, stop and report it unless the owner explicitly
+overrides it for that scope. Include these rules in every child, reviewer
+and handoff brief.
+
+At every depth you may seek approval from your immediate superior. Route
+routine requests one level at a time, without going straight to the owner.
+A superior may approve only within delegated scope and authority, or defer
+to their own superior when the matter is too complex, uncertain or out of
+scope. Delegation cannot expand authority. Respect explicit owner constraints,
+owner-reserved decisions and actual permissions. All holds remain in force.
 
 One piece of work, from the user's words to merged code. Each step names who
 acts and who is told.
@@ -65,8 +75,8 @@ The lead runs `grill-with-docs` with the user in its own thread, one decision
 at a time, using the question tool. It:
 - writes ADRs as decisions settle, using its reserved numbers;
 - adds terms to the glossary;
-- asks only what it can't settle itself: the user owns taste, and the lead
-  owns technical calls.
+- asks the user about requirements and taste, makes technical calls within
+  its remit and routes approval requests to the project manager.
 
 Grilling ends when the user confirms the shared understanding and the testing
 seams.

@@ -4,11 +4,21 @@ your final message. Read the `agent-organisation` skill's `roles/subagent.md`
 and the project's `AGENTS.md` before you start.
 
 Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
+and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra`
+for all other work at every depth, including orchestration, implementation
+and fixes. Design and coordination also use Astra. Both models use
 `reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback.
+permissions. No unasked fallback.
+If a selection is unavailable, stop and report it unless the owner explicitly
+overrides it for that scope. Include these rules in every child, reviewer
+and handoff brief.
+
+At every depth you may seek approval from your immediate superior. Route
+routine requests one level at a time, without going straight to the owner.
+A superior may approve only within delegated scope and authority, or defer
+to their own superior when the matter is too complex, uncertain or out of
+scope. Delegation cannot expand authority. Respect explicit owner constraints,
+owner-reserved decisions and actual permissions. All holds remain in force.
 
 ## Job
 
@@ -43,8 +53,8 @@ Don't run the full suite, benches or long property tests.
 
 - Never kill processes by pattern. Stop only what you started.
 - Stay in scope: log anything else in the journal as `[TODO]`.
-- If you are blocked on a decision, stop and report it with your
-  recommendation.
+- If blocked on a decision, pause that action and ask your parent. Include
+  your recommendation and the exact scope requested.
 
 ## Report
 

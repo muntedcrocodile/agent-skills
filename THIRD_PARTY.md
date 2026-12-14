@@ -7,6 +7,7 @@ The following skills are imported or adapted from [Matt Pocock’s skills](https
 - `grilling/`: [skills/productivity/grilling/](https://github.com/mattpocock/skills/tree/59db609eb1e18aaf59b63284d0e52255aff0c63c/skills/productivity/grilling/)
 - `handoff/`: [skills/productivity/handoff/](https://github.com/mattpocock/skills/tree/59db609eb1e18aaf59b63284d0e52255aff0c63c/skills/productivity/handoff/)
 - `to-spec/`: [skills/engineering/to-spec/](https://github.com/mattpocock/skills/tree/59db609eb1e18aaf59b63284d0e52255aff0c63c/skills/engineering/to-spec/), imported at revision `59db609eb1e18aaf59b63284d0e52255aff0c63c` and locally adapted for invocation wording and GitHub issue-tracker setup.
+- `wait-what/` was adapted from [skills/productivity/wait-what/SKILL.md](https://github.com/mattpocock/skills/blob/59db609eb1e18aaf59b63284d0e52255aff0c63c/skills/productivity/wait-what/SKILL.md) at revision `59db609eb1e18aaf59b63284d0e52255aff0c63c`. The local version enables model invocation and moves the original description into the body.
 
 These directories, including supporting Markdown files, retain the MIT license below. Other original skills use the repository’s AGPL-3.0-only license.
 

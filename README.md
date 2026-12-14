@@ -23,6 +23,7 @@ and pinned revisions.
 | [agent-organisation](agent-organisation/SKILL.md) | Run a hierarchy of T3 agent threads: MMA, project managers, milestone leads, a PR review manager and subagents. |
 | [github-footer](github-footer/SKILL.md) | Sign each GitHub post with the agent's thread, model creator, model and thinking level. |
 | [handoff](handoff/SKILL.md) | Capture conversation context for another agent to continue. |
+| [wait-what](wait-what/SKILL.md) | Re-explain a technical issue in simplified English using the project's glossary. |
 | [grilling](grilling/SKILL.md) | Supporting interview discipline used by grill-with-docs. |
 | [domain-modeling](domain-modeling/SKILL.md) | Supporting terminology, glossary, and decision-record discipline used by grill-with-docs. |
 

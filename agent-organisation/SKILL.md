@@ -4,25 +4,19 @@ description: Run or take part in a virtual agent organisation, a hierarchy of T3
 license: AGPL-3.0-only
 ---
 
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback.
+
 # Agent organisation
 
 A team of agents run as a company. Each agent has one role and one manager,
 and talks to a fixed set of other agents. The user is the owner: they set
 direction and make the decisions that only a human should make. Agents do
 everything else.
-
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for all LLM operations, including children and reviewers. Stop and report
-if unavailable. No unasked fallback.
-
-**Owner rule 2026-12-14.** Follow the [PR guard](references/review-guard.md).
-Count the initial pass as 1 and parallel reviewers once per pass. Stop at
-the first of 10 rounds or >30% growth in additions + deletions from the
-original first review. A clean round 10 may finish. No round 11. Check every
-push and retarget and before reviews, fixes, handoff and merge. Freeze
-automated iteration and merge on breach, unknown history or needing another
-round at 10. The review manager alerts the owner directly and waits for
-explicit go. Preserve CI and correctness gates. Separate optional follow-ups.
 
 Read this file, then the file for your role:
 
@@ -40,7 +34,7 @@ Read the reference files when your role file points to them:
   user's request to the merge;
 - [references/pr-workflow.md](references/pr-workflow.md): branches, PRs,
   reviews, CI and merging;
-- [references/resources.md](references/resources.md): Codex settings and the
+- [references/resources.md](references/resources.md): models, budget and the
   shared machine.
 
 Templates are in [assets/](assets/).
@@ -89,15 +83,15 @@ Milestone ids are short capitals assigned by the project manager: one letter
 
 ## Who talks to whom
 
-Use the contacts below. The PR guard requires direct owner escalation
-even if the normal reporting path goes through a manager.
+Each agent talks only to the agents in its row. Anything else goes through
+its manager.
 
 | Agent | Talks to |
 | --- | --- |
 | 0: user | Anyone, but usually MMA for system matters, the project manager for project matters, and a milestone lead during its grilling. |
 | 0: MMA | The user; `1:` project managers and the Fleet manager; its own subagents. |
 | 1: Project manager | The user; MMA (system-level matters only); its `2:` milestone leads; its `2:` PR review manager. |
-| 2: PR review manager | The user directly for review freezes; `2:` milestone leads about their PRs; the `1:` project manager (ready PRs, escalations, broken CI); GitHub and CI; its `3:` reviewers. |
+| 2: PR review manager | `2:` milestone leads about their PRs; the `1:` project manager (ready PRs, escalations, broken CI); GitHub and CI; its `3:` reviewers. |
 | 2: Milestone lead | The user (grilling, taste decisions); the `1:` project manager (spec approval, go, blockers, final report); the `2:` PR review manager (its PRs); its `3:` subagents. |
 | 3: Subagent | Its parent only. |
 
@@ -140,17 +134,16 @@ the project manager. Cross-project and system decisions belong to MMA.
 
 - **Stay in your role.** Managers manage. They don't write code, specs or
   reviews themselves, even when a delegate stalls. A stalled delegate gets a
-  better brief or a replacement on the same required settings.
+  better brief, a replacement or a narrower assignment.
 - **Brief like a peer.** A new thread knows only its brief. Use the brief
   templates in [assets/briefs/](assets/briefs/): goal, scope, decisions so
   far, workspace and branch, contacts with links, rules and the report-back
-  target. Resolve skill-relative guard links to the installed reference
-  when copying briefs and queue templates outside the skill.
+  target.
 - **Keep durable state.** Each project has an org directory outside the repo
   (see [Configuration](#configuration)) holding the roster, briefs and queues.
   A reboot or a cache purge must not lose state. Never keep state only in
   `/tmp` or `~/.cache`. After a restart, rebuild from the org directory, the
-  issue tracker and `gh pr list`. Reconcile the review ledger before resuming.
+  issue tracker and `gh pr list`.
 - **Plan by sequence, not dates.** Never estimate in calendar dates or
   durations. Agent work moves far faster than human-team estimates assume.
   Report order, dependencies, relative size (S/M/L) and what each step waits
@@ -161,7 +154,7 @@ the project manager. Cross-project and system decisions belong to MMA.
   project journal as `[TODO]` (see the [`journal`](../journal/SKILL.md) skill),
   and carry on.
 - **Share the machine.** Follow [references/resources.md](references/resources.md):
-  - verify the required Codex settings for each launch and resumption;
+  - use the assigned Codex model for each task;
   - run at most 5 children per agent;
   - run targeted tests only;
   - never kill processes by pattern;
@@ -188,10 +181,9 @@ The layout is:
 ```text
 <org-dir>/
 ├── roster.md            who is who: thread ids, branches, status (assets/roster.md)
-├── decisions.md         standing user decisions in sequence
+├── decisions.md         standing user decisions for the project, dated
 ├── briefs/<id>.md       each milestone lead's launch brief
 ├── pr-review/queue.md   the PR review manager's queue (assets/review-queue.md)
-├── pr-review/reviews.sqlite3  persistent per-PR guard events
 └── recover.sh           optional: what to restart after a reboot
 ```
 

@@ -47,9 +47,12 @@ Use this only when no question tool is available in the current harness or mode:
 
 Each round of answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for every LLM operation including children and reviewers. Stop and report
-if unavailable. No unasked fallback. Verify the route before dispatch.
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback. Verify the route before dispatch.
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent via t3 to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.
 

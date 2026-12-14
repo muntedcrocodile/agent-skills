@@ -22,10 +22,6 @@ Spec: #<issue> (work packages <n..m>)
 
 -
 
-<!-- Keep optional improvements separate. Give the review manager the PR link
-and each push or retarget for the private guard ledger. Keep private evidence
-and owner discussions out of this description. -->
-
 ## Depends on / stacked on
 
 <!-- "None", or "stacked on #N", or "must land after #N". -->

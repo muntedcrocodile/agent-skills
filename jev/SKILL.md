@@ -5,9 +5,12 @@ description: Inspect Jev decision formats or validate supplied request JSON offl
 
 # Offline decision formats
 
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for every LLM operation including children and reviewers. Stop and report
-if unavailable. No unasked fallback.
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback.
 
 Do not call Jev, external inference clients, tools or APIs. Leave credentials
 and billing settings alone. If asked specifically for a live Jev result,

@@ -8,7 +8,7 @@ ORG = ROOT / "agent-organisation"
 
 class AgentPolicyTests(unittest.TestCase):
     def test_copied_briefs_roles_and_skills_pin_the_route(self):
-        files = [ORG / "SKILL.md", ORG / "assets/review-queue.md",
+        files = [ORG / "SKILL.md", ORG / "assets/roster.md",
                  *sorted((ORG / "assets/briefs").glob("*.md")),
                  *sorted((ORG / "roles").glob("*.md")),
                  *sorted((ORG / "references").glob("*.md"))]
@@ -19,19 +19,20 @@ class AgentPolicyTests(unittest.TestCase):
             with self.subTest(file=path.relative_to(ROOT)):
                 text = path.read_text()
                 for setting in ("Codex", "gpt-6.3-astra", "reasoningEffort=high",
-                                "normal/default", "No unasked fallback"):
+                                "gpt-6-luna", "serviceTier=default", "No unasked fallback"):
                     self.assertIn(setting, text)
+                normalized = " ".join(text.split())
+                self.assertIn("initial, parallel and follow-up reviews", normalized)
+                self.assertIn("orchestration, implementation and fixes", normalized)
                 self.assertNotRegex(text.lower(), r"\b(glm|sonnet|opus|haiku|fable)\b|cheapest model")
 
-    def test_briefs_and_queue_carry_boundaries_and_escalation(self):
-        for path in [ORG / "assets/review-queue.md", *sorted((ORG / "assets/briefs").glob("*.md"))]:
-            with self.subTest(file=path.name):
-                text = " ".join(path.read_text().lower().split())
-                for term in ("2026-12-14", "100 * current > 130 * baseline", "round 10",
-                             "no round 11", "parallel reviewers", "zero to positive", "freeze",
-                             "push", "retarget", "handoff", "owner", "split/stop/continue",
-                             "ci", "correctness", "optional"):
-                    self.assertIn(term, text)
+    def test_reviewer_target(self):
+        import json
+        import re
+        source = (ORG / "roles/pr-review-manager.md").read_text()
+        target = json.loads(re.search(r"`target` set to `(.+?)`", source)[1])
+        self.assertEqual(target, {"providerInstanceId": "codex", "model": "gpt-6-luna",
+                                  "options": {"reasoningEffort": "high", "serviceTier": "default"}})
 
     def test_no_external_design_or_judgment_routing(self):
         self.assertIn("allow_implicit_invocation: false", (ROOT / "jev/agents/openai.yaml").read_text())

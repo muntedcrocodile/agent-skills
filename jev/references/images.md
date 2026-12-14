@@ -1,8 +1,11 @@
 # Images and Box
 
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for every LLM operation including children and reviewers. Stop and report
-if unavailable. No unasked fallback.
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback.
 
 Offline format reference only. Do not submit requests or run inference.
 

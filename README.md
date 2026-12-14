@@ -26,17 +26,14 @@ and pinned revisions.
 | [grilling](grilling/SKILL.md) | Supporting interview discipline used by grill-with-docs. |
 | [domain-modeling](domain-modeling/SKILL.md) | Supporting terminology, glossary, and decision-record discipline used by grill-with-docs. |
 
-## Model and PR policy
+## Model routing
 
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for every LLM operation including children and reviewers. Stop and report
-if unavailable. No unasked fallback. This includes design, research, semantic judgments
-and retries. Verify effective settings before launch or resumption.
-
-The [PR review guard](agent-organisation/references/review-guard.md) documents
-owner rule 2026-12-14, the local SQLite ledger, exact size and round limits,
-restart recovery and direct owner escalation. Its Python CLI runs offline.
-Installing the skill does not install a watcher or enforce hosting rules.
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback.
 
 ## Optional, on-demand instructions
 

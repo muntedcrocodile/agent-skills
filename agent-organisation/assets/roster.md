@@ -1,14 +1,14 @@
 # <Project> roster
 
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback.
+
 The project manager keeps this file current. Every agent uses these links
 with `t3_thread_send`.
-
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for all LLM operations, including children and reviewers. Stop and report
-if unavailable. No unasked fallback.
-
-Track frozen PRs in the [queue](review-queue.md). Preserve guard history
-when changing leads or reviewers.
 
 ## Standing
 

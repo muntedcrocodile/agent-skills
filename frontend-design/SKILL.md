@@ -6,9 +6,12 @@ license: AGPL-3.0-only
 
 # Frontend design
 
-Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
-for every LLM operation including children and reviewers. Stop and report
-if unavailable. No unasked fallback. Design directly in Codex.
+Use Codex `gpt-6-luna` for every review pass, including initial, parallel
+and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
+including orchestration, implementation and fixes. For both, set
+`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
+permissions. If the required model or options are unavailable, stop and
+report the blocker. No unasked fallback. Design directly in Codex.
 
 Ground the interface in its actual content and intended audience. When an
 existing design system is present, inspect and extend its components and

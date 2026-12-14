@@ -75,11 +75,13 @@ and notifications only when the product needs them.
 
 ## Design, implement, and verify
 
-After the stack discussion, use the companion `frontend-design` skill for visual
-direction and interface quality. OpenAI models must first follow the companion
-`openai-ui-design` skill's GLM delegation workflow; other models design directly
-and must not recursively delegate. These companions are provided by this skill
-library. Keep the agreed stack and scope in the design brief.
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for every LLM operation including children and reviewers. Stop and report
+if unavailable. No unasked fallback.
+
+After the stack discussion, follow `openai-ui-design` and use `frontend-design`
+directly in Codex for visual direction and interface quality. Keep the agreed
+stack and scope.
 
 Implement the real content and primary interactions. Include accessible controls,
 keyboard focus, responsive layouts, and appropriate loading, empty, and error

@@ -1,37 +1,30 @@
 # Resources, models and the shared machine
 
-Many agents, CI runners and other projects share one machine and one
-subscription. Total compute over time is effectively unlimited, so long runs
-are fine. The binding limits are:
-- CPU cores;
-- memory;
-- storage;
-- tokens.
-
-Size the work to these limits. Queue work rather than oversubscribe the
-machine.
+Many agents, CI runners and other projects share compute and storage.
+Queue work to stay within CPU, memory, storage and token limits.
 
 ## Models and effort
 
-Use the cheapest model that does the job well:
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for all LLM operations, including children and reviewers. Stop and report
+if unavailable. No unasked fallback.
 
-| Work | Model |
-| --- | --- |
-| Narrow mechanical edits with a clear acceptance test | the smallest capable model, or a model on a separate budget |
-| Chores: inventories, renames, log digging | a small, fast model (e.g. Haiku) |
-| Default implementation, research and review | a mid model (e.g. Sonnet) |
-| Hard, cross-cutting or risky work; leads and managers | the strongest general model (e.g. Opus) |
-| Premium models (e.g. Fable) | only where the user asked |
+Verify the actual provider, model, effort and tier before starting, resuming or
+replacing any agent. Where required, inspect `orchestrator_capabilities`
+before delegation. Set the Codex target and `reasoningEffort=high` in the
+target options. Use the normal/default service tier, never fast or priority.
+Only rely on inheritance if the effective settings are confirmed. This
+includes managers, research, UI design, implementation, semantic decisions,
+reviews and retries. No alternate model, harness or external inference API.
+Report a mismatch or missing route without changing accounts or permissions.
 
-- Run every agent at high reasoning effort. Never use xhigh or max unless the
-  user asks.
 - Run at most 5 children per agent at once.
 - Don't poll or loop with sleep. Wait for notifications.
 - Keep reports short.
-- Don't re-run a gate on a tree that hasn't changed.
-
-Check the live model list with `orchestrator_capabilities` before you choose.
-Names change.
+- Avoid duplicate test runs on unchanged code. Always run the
+  [PR guard](review-guard.md) at every required checkpoint, even on the same
+  tree. Owner rule 2026-12-14 limits automation to 10 rounds or >30% growth
+  from the first-review diff, whichever comes first.
 
 ## Tests and builds
 
@@ -50,8 +43,8 @@ Names change.
 - **Build only what you changed** while you iterate, for example
   `cargo check -p <crate>`, a single test file, one package's lint.
 - **Never saturate the machine on purpose.** To reproduce a flake that depends
-  on load, run at most 2 low-priority (`nice -n 19`) busy loops for a few
-  minutes, or pin the test to 1 or 2 CPUs.
+  on load, run at most 2 low-priority (`nice -n 19`) busy loops,
+  or pin the test to 1 or 2 CPUs.
 - **Check free space** before a large build. If space is low, stop and report
   to your manager.
 
@@ -84,4 +77,7 @@ The owner may restart the machine without notice. Make long work resumable:
 - keep state in the org directory;
 - record what is running and how to restart it in `<org-dir>/recover.sh`.
 
-After a reboot, run the recovery steps, then restart what was lost.
+Before resuming PR work, reconcile the persistent ledger and queue using the
+[PR guard](review-guard.md). Preserve pass IDs, rounds, original baseline and
+freeze decisions across provider, reviewer, rebase and restart changes.
+Reconstruct from evidence or flag unknown. Never blindly restart review jobs.

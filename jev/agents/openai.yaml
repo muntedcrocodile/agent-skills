@@ -1,3 +1,5 @@
 interface:
   display_name: "Jev"
-  short_description: "Typed decisions with Jev for any agent workflow"
+  short_description: "Offline decision format validation only"
+policy:
+  allow_implicit_invocation: false

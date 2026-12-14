@@ -1,5 +1,18 @@
 # Milestone lifecycle
 
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for all LLM operations, including children and reviewers. Stop and report
+if unavailable. No unasked fallback.
+
+**Owner rule 2026-12-14.** Follow the [PR guard](review-guard.md).
+Count the initial pass as 1 and parallel reviewers once per pass. Stop at
+the first of 10 rounds or >30% growth in additions + deletions from the
+original first review. A clean round 10 may finish. No round 11. Check every
+push and retarget and before reviews, fixes, handoff and merge. Freeze
+automated iteration and merge on breach, unknown history or needing another
+round at 10. The review manager alerts the owner directly and waits for
+explicit go. Preserve CI and correctness gates. Separate optional follow-ups.
+
 One piece of work, from the user's words to merged code. Each step names who
 acts and who is told.
 
@@ -112,10 +125,11 @@ Later ones can be stacked on earlier ones.
 ## 9. Review and CI
 
 The PR review manager:
-1. starts reviewers at once;
-2. sends the lead the findings;
-3. runs delta reviews after each fix;
-4. keeps CI to the head commit only.
+1. reconciles existing history or records the first-review baseline;
+2. records each authorized pass and verifies its ID before dispatch;
+3. aggregates required findings, checks before fixes and records each push
+   and retarget before starting a further delta pass;
+4. verifies clean review, CI on the head and the handoff decision.
 
 When the review is clean and CI is green on the head commit, it labels the PR
 `ready-for-merge` and hands it to the project manager.
@@ -127,8 +141,8 @@ The project manager checks the PR against:
 - the architecture;
 - the sequence.
 
-It merges with a merge commit, or sends the PR back to the PR review manager
-with a comment.
+It checks the guard again before merging the reviewed head with a merge
+commit. Send-backs use the same PR history and require clearance before fixes.
 
 ## 11. Final report and close
 

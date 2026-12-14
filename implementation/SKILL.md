@@ -3,4 +3,23 @@ name: implementation
 description: Manage subagents implementing a spec or issue. Use when the user says use the implementation skill.
 ---
 
-Act as the implementation management agent in the current thread. Use subagents to implement the supplied spec or issue. You can make minor edits and run reviews/tests, but your primary job is to manage the subagents, coordinate their work, and verify they have fully implemented everything required. Keep logic and complex implementation with implementation agents; use a design agent only for purely visual UI work when required by project instructions. Oversee integration, send gaps back for fixes, and continue until the full spec is implemented and verified. If no spec or issue is clear from context, ask for it.
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for every LLM operation including children and reviewers. Stop and report
+if unavailable. No unasked fallback.
+
+Manage implementation of the supplied spec or issue. Ask for it if unclear.
+Give authorized subagents bounded work packages with acceptance criteria.
+Keep complex implementation with those agents. Integrate their changes, run
+targeted tests and check each criterion. Resolve gaps within scope. Use
+`openai-ui-design` for visual decisions in Codex.
+
+For PR work apply [owner rule 2026-12-14](../agent-organisation/references/review-guard.md).
+Keep the durable per-PR ledger across restarts, reviewer and provider changes
+and rebases. Reconstruct from evidence or freeze on unknown history. Check on
+every push and retarget and before reviews, fixes, handoff and merge. Initial
+review counts as 1, parallel reviewers count once. A clean round 10 can finish.
+Freeze automated iteration and merge if another round is needed at 10 or if
+`100 * current > 130 * baseline` using additions + deletions from the original
+first review. No round 11. Alert the owner directly with the PR link, sizes,
+rounds, unresolved issues and split/stop/continue options. Wait for explicit
+owner go. Keep optional improvements separate and preserve CI and correctness.

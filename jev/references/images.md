@@ -1,6 +1,10 @@
 # Images and Box
 
-Checked 2026-10-27. Jev 1.14 accepts PNG/JPEG image parts and Box questions. Read the current [multimodal format and limits](https://openrouter.ai/docs/guides/community/multimodal-decisions) before preparing media; these features may change between releases.
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for every LLM operation including children and reviewers. Stop and report
+if unavailable. No unasked fallback.
+
+Offline format reference only. Do not submit requests or run inference.
 
 Put a base64 data URL in `state`, preferably a top-level array alongside plain strings:
 
@@ -21,6 +25,6 @@ request = {
 }
 ```
 
-Remote image URLs are not fetched. A filesystem name, raw base64 string or Responses API `input_image` part is not this image format. Normalize orientation and check dimensions/size against the linked limits; embedding base64 expands the request. The helper's local byte bounds do not validate image dimensions or prove provider acceptance.
+Remote image URLs are not fetched. A filesystem name, raw base64 string or Responses API `input_image` part is not this image format. Normalize orientation and check dimensions/size against the format requirements; embedding base64 expands the request. The helper's local byte bounds do not validate image dimensions or prove provider acceptance.
 
 Box returns `top`, `bottom`, `left`, `right` in `[0,1]`, relative to image height/width from the upper-left corner. Scale x values by the original image width and y by height. Box always returns bounds, even if the target is absent; use the accompanying presence judgment and inspect the image. A box is a candidate location, not proof that a click succeeded. Recheck the live state before acting if the screenshot or viewport changed. [Box behavior](https://openrouter.ai/blog/insights/what-is-jev/).

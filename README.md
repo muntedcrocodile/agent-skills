@@ -9,8 +9,8 @@ and pinned revisions.
 | --- | --- |
 | [web-design](web-design/SKILL.md) | Recommend and discuss a Bun/Tailwind v4 React stack, then build; optional self-hosted Convex bundle. |
 | [frontend-design](frontend-design/SKILL.md) | Design and implement a deliberate visual interface. |
-| [openai-ui-design](openai-ui-design/SKILL.md) | OpenAI-only UI design delegation to GLM through OpenCode, with recursion guards. |
-| [jev](jev/SKILL.md) | Delegate typed semantic decisions and batches to Jev, with a portable Python client. |
+| [openai-ui-design](openai-ui-design/SKILL.md) | Keep UI design in Codex and verify the interface. |
+| [jev](jev/SKILL.md) | Inspect decision formats offline. External inference is disabled by policy. |
 | [reference-projects](reference-projects/SKILL.md) | Locate, clone, and safely refresh reference checkouts for code inspection. |
 | [tailscale-share](tailscale-share/SKILL.md) | Publish static artifacts privately through Serve or publicly through Funnel. |
 | [to-report](to-report/SKILL.md) | Build a Tailwind v4 HTML report and publish a clickable tailnet link. |
@@ -25,6 +25,18 @@ and pinned revisions.
 | [handoff](handoff/SKILL.md) | Capture conversation context for another agent to continue. |
 | [grilling](grilling/SKILL.md) | Supporting interview discipline used by grill-with-docs. |
 | [domain-modeling](domain-modeling/SKILL.md) | Supporting terminology, glossary, and decision-record discipline used by grill-with-docs. |
+
+## Model and PR policy
+
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for every LLM operation including children and reviewers. Stop and report
+if unavailable. No unasked fallback. This includes design, research, semantic judgments
+and retries. Verify effective settings before launch or resumption.
+
+The [PR review guard](agent-organisation/references/review-guard.md) documents
+owner rule 2026-12-14, the local SQLite ledger, exact size and round limits,
+restart recovery and direct owner escalation. Its Python CLI runs offline.
+Installing the skill does not install a watcher or enforce hosting rules.
 
 ## Optional, on-demand instructions
 

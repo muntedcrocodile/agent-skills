@@ -9,18 +9,22 @@ license: AGPL-3.0-only
 End each post you create on GitHub with [`assets/footer.md`](assets/footer.md),
 filled in.
 
-example:
+Use only Codex `gpt-6.3-astra`, `reasoningEffort=high`, normal/default tier
+for every LLM operation including children and reviewers. Stop and report
+if unavailable. No unasked fallback. Report the actual identity and never guess.
+
+Example
 
 ```markdown
 
 ---
-<sub>🤖 2: PR review manager · Anthropic Claude Opus 5.5 · thinking high</sub>
+<sub>🤖 2: PR review manager · OpenAI gpt-6.3-astra · thinking high</sub>
 ```
 
 - **Fields:**
   - your thread title;
-  - the model's creator, such as Anthropic or OpenAI;
+  - the model's creator (OpenAI for the required Codex route);
   - the model;
-  - your thinking level, or `default` if nothing states it.
+  - your verified thinking level (`high`).
 - **One footer per post.** It goes once, at the bottom of the PR, issue, comment or review you made. The inline comments of a review share the footer on the review summary.
 - **Blank line before `---`.** Without it, the line above becomes a heading.

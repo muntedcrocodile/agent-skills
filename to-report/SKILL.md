@@ -56,6 +56,8 @@ manifests from the publication bundle.
    ending in `index.html`.
    Include any material dependency or hosting limitation. Do not finish with
    only a local file path when publishing was requested.
+5. Once the report is published, use [`matrix-notify`](../matrix-notify/SKILL.md)
+   to send the verified report link to the user on Matrix.
 
 References: [v4 Play CDN](https://tailwindcss.com/docs/installation/play-cdn),
 [v4 CLI](https://tailwindcss.com/docs/installation/tailwind-cli).

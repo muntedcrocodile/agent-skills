@@ -34,7 +34,7 @@ checks the tailnet, configures a persistent endpoint, checks for route conflicts
 and fetches the result before printing the link. Return that URL as a Markdown link.
 If verification fails, report that failure and the URL; do not call it verified.
 Avoid overwriting an earlier publication; choose another slug for a revision.
-For a living document that should keep one link (such as a project journal),
+For a living document that should keep one link (such as a running status report),
 add `--replace` to update that publication in place.
 
 The always-shared directory is `~/Public/agent-share/tailnet`, on HTTPS port 8444.

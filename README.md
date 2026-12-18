@@ -18,7 +18,7 @@ and pinned revisions.
 | [to-report](to-report/SKILL.md) | Build an HTML report with html-artifact and publish a clickable tailnet link. |
 | [mock](mock/SKILL.md) | Build a playable html-artifact mock with a refine panel, publish it and refine it with the owner. |
 | [recipes](recipes/SKILL.md) | Write recipes to a standard (quantities in every method step) and publish them as an indexed HTML site. |
-| [journal](journal/SKILL.md) | Track items (bugs, follow-ups, ideas, decisions) in a per-project journal with statuses, published as a stable HTML link. |
+| [journal](journal/SKILL.md) | Track items (bugs, follow-ups, ideas, decisions) per project with statuses and attribution, in one central SQLite-backed service with a live tailnet page per project. |
 | [matrix-notify](matrix-notify/SKILL.md) | Send personal Matrix notifications and tailnet links, including in encrypted rooms. |
 | [grill-with-docs](grill-with-docs/SKILL.md) | Interview the user to align on a plan, recording shared terminology and significant decisions. |
 | [to-spec](to-spec/SKILL.md) | Turn an aligned conversation into a spec and publish it to the project issue tracker. |

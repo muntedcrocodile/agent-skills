@@ -14,7 +14,11 @@ archived as is.
 ## Build
 
 1. Copy `assets/template/` (next to this file) into a task workspace outside
-   the publishing folders, for example `~/work/<task>/`.
+   the publishing folders, for example `mkdir -p ~/work/<task>` and then
+   `cp -R --no-preserve=mode <skill>/assets/template/. ~/work/<task>/`. The
+   installed skill can be read-only; a plain copy keeps that, and then
+   `bun install` and edits to `src/` fail. If you already copied it, run
+   `chmod -R u+w ~/work/<task>`.
 2. Install: `bun install --frozen-lockfile`. To add a dependency, use
    `bun add --exact <package>`, which updates `bun.lock`.
 3. Write the content in `src/`. Set the title in `index.html` and the theme

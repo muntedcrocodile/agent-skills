@@ -63,7 +63,9 @@ Read the reference files when your role file points to them:
 - [references/resources.md](references/resources.md): models, budget and the
   shared machine.
 
-Templates are in [assets/](assets/).
+Templates are in [assets/](assets/). Copy them with
+`cp -R --no-preserve=mode` (or `chmod -R u+w` the copy): the installed skill
+can be read-only, and a plain copy keeps that.
 
 ## The hierarchy
 

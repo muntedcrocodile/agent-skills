@@ -10,7 +10,10 @@ It does not create application accounts, install Better Auth, or assume a schema
 Prerequisites: Bun, Docker Engine with Compose v2 or later, and an application
 with a locked `convex` dependency. Check existing files before copying; merge
 intentionally if `infra/convex` already exists. Copy the **contents, including
-dotfiles**, of `assets/convex-self-hosted/` into the application's `infra/convex/`.
+dotfiles**, of `assets/convex-self-hosted/` into the application's `infra/convex/`
+with `cp -R --no-preserve=mode <skill>/assets/convex-self-hosted/. infra/convex/`,
+then `chmod +x` any script there you run directly. The installed skill can be
+read-only, and a plain copy would keep that.
 Keep its `.gitignore` and `.dockerignore`. Do not run the bundle in the skill
 source directory, where generated credentials and data would not belong.
 

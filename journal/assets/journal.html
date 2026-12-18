@@ -53,14 +53,18 @@
       summary { cursor: pointer; font-size: 1.3rem; font-weight: 700; }
       details[open] summary { margin-bottom: 1rem; }
       .empty { color: var(--muted); }
+      .origin { color: var(--muted); font-size: .78rem; }
+      a { color: var(--accent); }
+      .projects { list-style: none; padding: 0; }
+      .projects li { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .8rem 1rem; margin-bottom: .75rem; }
       :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
     </style>
   </head>
   <body>
     <main>
-      <p class="eyebrow">Project journal</p>
+      <p class="eyebrow"><a href="{{home}}">Project journals</a></p>
       <h1>{{project}}</h1>
-      <p class="sub">Updated <time>{{updated}}</time></p>
+      <p class="sub"><code>{{project_id}}</code> · Updated <time>{{updated}}</time></p>
       <div class="counts">{{counts}}</div>
 
       <section aria-labelledby="active">

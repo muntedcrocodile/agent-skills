@@ -80,7 +80,9 @@ project, machine and agent. You never do project work yourself.
    A button in the HTML doesn't count as approval.
 3. **Route.**
    - New project: start a project manager with `t3_thread_launch`, bound to
-     the project, using [`assets/briefs/project-manager.md`](../assets/briefs/project-manager.md).
+     the project, with `modelSelection`
+     `{"instanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`,
+     using [`assets/briefs/project-manager.md`](../assets/briefs/project-manager.md).
    - Existing project: send the request to its project manager with
      `t3_thread_send`.
    - Machines, skills or remote access: send to the Fleet manager.

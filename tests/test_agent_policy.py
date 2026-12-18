@@ -43,6 +43,13 @@ class AgentPolicyTests(unittest.TestCase):
                                     r"\b(glm|sonnet|opus|haiku|fable)\b|cheapest model")
                 models = set(re.findall(r"gpt-\d[\w.]*-[a-z]+", lowered))
                 self.assertLessEqual(models, {"gpt-6.3-astra", "gpt-6.2-sol"})
+                # Each model is bound to its own effort: a swapped or stale effort fails.
+                self.assertRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=medium")
+                self.assertRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=xhigh")
+                self.assertNotRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=(?!medium)")
+                self.assertNotRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=(?!xhigh)")
+                self.assertNotIn("reasoningeffort=high", lowered)
+                self.assertNotIn("never fall back", lowered)
 
     def test_organisation_files_carry_delegate_targets(self):
         files = [ORG / "SKILL.md", *sorted((ORG / "roles").glob("*.md")),

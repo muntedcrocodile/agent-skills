@@ -75,12 +75,16 @@ and notifications only when the product needs them.
 
 ## Design, implement, and verify
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback.
+Model rule (owner): management roles use Claude `claude-opus-5-5`, effort
+high. Implementation, fixes, 3D/CAD design and SVG/vector/mock design use
+Codex `gpt-6.3-astra` with `reasoningEffort=medium`; every review or audit
+uses Codex `gpt-6.2-sol` with `reasoningEffort=xhigh`, and the lead verifies
+each finding before acting on it. Codex work uses `serviceTier=default`.
+Never use Luna. Preserve permissions. Only approved fallback: when a Codex
+delegation fails because the OpenAI usage limit is hit, run that role on
+Claude `claude-opus-5-5`, tell your superior and switch back when the limit
+resets. For any other unavailability, stop and report. Include this rule
+in every child, reviewer and handoff brief.
 
 After the stack discussion, follow `openai-ui-design` and use `frontend-design`
 directly in Codex for visual direction and interface quality. Keep the agreed

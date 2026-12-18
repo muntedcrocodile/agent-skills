@@ -29,12 +29,23 @@ and pinned revisions.
 
 ## Model routing
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback.
+Model rule (owner). Management (MMA, project managers, milestone leads, PR
+review managers): Claude `claude-opus-5-5`, effort high. Implementation,
+fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
+`reasoningEffort=medium`, `serviceTier=default`; `delegate_task` target
+`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}`.
+Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=xhigh`,
+`serviceTier=default`; target
+`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`.
+The lead verifies each finding before acting on it. Never use Luna.
+Only approved fallback: when a Codex delegation fails because the OpenAI
+usage limit is hit, run that role on Claude `claude-opus-5-5`, target
+`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`
+(implementers effort high; reviews medium, or high for large or risky diffs).
+Tell your superior and switch back when the limit resets. For any other
+unavailability, stop and report. Preserve permissions. Only an explicit owner
+override changes the route for its stated scope. Include these rules in every
+child, reviewer and handoff brief.
 
 ## Optional, on-demand instructions
 

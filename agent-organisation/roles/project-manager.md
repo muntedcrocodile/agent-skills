@@ -1,14 +1,22 @@
 # 1: <Project> manager
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra`
-for all other work at every depth, including orchestration, implementation
-and fixes. Design and coordination also use Astra. Both models use
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. No unasked fallback.
-If a selection is unavailable, stop and report it unless the owner explicitly
-overrides it for that scope. Include these rules in every child, reviewer
-and handoff brief.
+Model rule (owner). Management (MMA, project managers, milestone leads, PR
+review managers): Claude `claude-opus-5-5`, effort high. Implementation,
+fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
+`reasoningEffort=medium`, `serviceTier=default`; `delegate_task` target
+`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}`.
+Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=xhigh`,
+`serviceTier=default`; target
+`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`.
+The lead verifies each finding before acting on it. Never use Luna.
+Only approved fallback: when a Codex delegation fails because the OpenAI
+usage limit is hit, run that role on Claude `claude-opus-5-5`, target
+`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`
+(implementers effort high; reviews medium, or high for large or risky diffs).
+Tell your superior and switch back when the limit resets. For any other
+unavailability, stop and report. Preserve permissions. Only an explicit owner
+override changes the route for its stated scope. Include these rules in every
+child, reviewer and handoff brief.
 
 At every depth you may seek approval from your immediate superior. Route
 routine requests one level at a time, without going straight to the owner.
@@ -45,8 +53,9 @@ leads do that through their own subagents.
   - source-format and protocol versions;
   - database migrations.
 - **Meta-review and merge.**
-  - Use Luna for the big-picture meta-review of each ready PR. Use Astra
-    for coordination and merge operations.
+  - Delegate the big-picture meta-review of each ready PR to Codex
+    `gpt-6.2-sol` at xhigh, and verify each finding yourself. You handle
+    coordination and merge operations on `claude-opus-5-5`.
   - Merge it or send it back. Nothing merges without you.
 - **The roster and org directory.** Keep [`roster.md`](../assets/roster.md)
   current: every lead, its thread link, branch, status and brief.
@@ -82,8 +91,8 @@ leads do that through their own subagents.
    - deliverables.
 2. Start the lead with `t3_thread_launch`, titled `2: Milestone <ID>: <what>`.
    Give it its own worktree (`workspaceStrategy: worktree`, branch
-   `milestone/<id>-<slug>`). Set the lead to Codex `gpt-6.3-astra` with high
-   reasoning and the default tier.
+   `milestone/<id>-<slug>`). Set the lead to Claude `claude-opus-5-5` with
+   effort high.
 3. Add it to the roster.
 
 ## Approving a spec

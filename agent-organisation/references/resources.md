@@ -13,15 +13,23 @@ machine.
 
 ## Models and effort
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews as well as meta-reviews. Use Codex `gpt-6.3-astra`
-for all other work at every depth, including orchestration, implementation
-and fixes. Design and coordination also use Astra. Both models use
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. No unasked fallback.
-If a selection is unavailable, stop and report it unless the owner explicitly
-overrides it for that scope. Include these rules in every child, reviewer
-and handoff brief.
+Model rule (owner). Management (MMA, project managers, milestone leads, PR
+review managers): Claude `claude-opus-5-5`, effort high. Implementation,
+fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
+`reasoningEffort=medium`, `serviceTier=default`; `delegate_task` target
+`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}`.
+Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=xhigh`,
+`serviceTier=default`; target
+`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`.
+The lead verifies each finding before acting on it. Never use Luna.
+Only approved fallback: when a Codex delegation fails because the OpenAI
+usage limit is hit, run that role on Claude `claude-opus-5-5`, target
+`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`
+(implementers effort high; reviews medium, or high for large or risky diffs).
+Tell your superior and switch back when the limit resets. For any other
+unavailability, stop and report. Preserve permissions. Only an explicit owner
+override changes the route for its stated scope. Include these rules in every
+child, reviewer and handoff brief.
 
 At every depth you may seek approval from your immediate superior. Route
 routine requests one level at a time, without going straight to the owner.
@@ -30,16 +38,28 @@ to their own superior when the matter is too complex, uncertain or out of
 scope. Delegation cannot expand authority. Respect explicit owner constraints,
 owner-reserved decisions and actual permissions. All holds remain in force.
 
-Verify both routes against the live catalog. Include the model and options
-in every brief. When delegating a review, pass this explicit target even
-when the manager runs on Astra.
+Verify each route against the live catalog. Include the model and options
+in every brief. Pass an explicit target on every delegation; never rely on
+the manager's own model. Reviews and audits:
 
 ```json
-{"providerInstanceId":"codex","model":"gpt-6-luna","options":{"reasoningEffort":"high","serviceTier":"default"}}
+{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}
 ```
 
-For other tasks use the same target with model `gpt-6.3-astra`. Recheck
-the selection on resume. Keep the existing permission and interaction modes.
+Implementation, fixes and design:
+
+```json
+{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}
+```
+
+Management roles, and any Codex role whose delegation fails on the OpenAI
+usage limit (reviews may drop to effort medium):
+
+```json
+{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}
+```
+
+Recheck the selection on resume. Keep the existing permission and interaction modes.
 
 - Run at most 5 children per agent at once.
 - Don't poll or loop with sleep. Wait for notifications.

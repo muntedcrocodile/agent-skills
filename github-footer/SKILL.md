@@ -9,25 +9,29 @@ license: AGPL-3.0-only
 End each post you create on GitHub with [`assets/footer.md`](assets/footer.md),
 filled in.
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback. Report the actual identity and never guess.
+Model rule (owner): management roles use Claude `claude-opus-5-5`, effort
+high. Implementation, fixes, 3D/CAD design and SVG/vector/mock design use
+Codex `gpt-6.3-astra` with `reasoningEffort=medium`; every review or audit
+uses Codex `gpt-6.2-sol` with `reasoningEffort=xhigh`, and the lead verifies
+each finding before acting on it. Codex work uses `serviceTier=default`.
+Never use Luna. Preserve permissions. Only approved fallback: when a Codex
+delegation fails because the OpenAI usage limit is hit, run that role on
+Claude `claude-opus-5-5`, tell your superior and switch back when the limit
+resets. For any other unavailability, stop and report. Include this rule
+in every child, reviewer and handoff brief. Report the actual identity and never guess.
 
 Example
 
 ```markdown
 
 ---
-<sub>🤖 2: PR review manager · OpenAI gpt-6.3-astra · thinking high</sub>
+<sub>🤖 2: PR review manager · Anthropic claude-opus-5-5 · thinking high</sub>
 ```
 
 - **Fields:**
   - your thread title;
-  - the model's creator (OpenAI for the required Codex route);
+  - the model's creator (Anthropic for Claude, OpenAI for Codex);
   - the model;
-  - your verified thinking level (`high`).
+  - your verified thinking level (for example `high`, `medium` or `xhigh`).
 - **One footer per post.** It goes once, at the bottom of the PR, issue, comment or review you made. The inline comments of a review share the footer on the review summary.
 - **Blank line before `---`.** Without it, the line above becomes a heading.

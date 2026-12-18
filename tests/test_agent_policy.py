@@ -1,9 +1,16 @@
+import json
 from pathlib import Path
+import re
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 ORG = ROOT / "agent-organisation"
+ASTRA = {"providerInstanceId": "codex", "model": "gpt-6.3-astra",
+         "options": {"reasoningEffort": "medium", "serviceTier": "default"}}
+SOL = {"providerInstanceId": "codex", "model": "gpt-6.2-sol",
+       "options": {"reasoningEffort": "xhigh", "serviceTier": "default"}}
+OPUS = {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "high"}}
 
 
 class AgentPolicyTests(unittest.TestCase):
@@ -18,21 +25,40 @@ class AgentPolicyTests(unittest.TestCase):
         for path in files:
             with self.subTest(file=path.relative_to(ROOT)):
                 text = path.read_text()
-                for setting in ("Codex", "gpt-6.3-astra", "reasoningEffort=high",
-                                "gpt-6-luna", "serviceTier=default", "No unasked fallback"):
-                    self.assertIn(setting, text)
                 normalized = " ".join(text.split())
-                self.assertIn("initial, parallel and follow-up reviews", normalized)
-                self.assertIn("orchestration, implementation and fixes", normalized)
-                self.assertNotRegex(text.lower(), r"\b(glm|sonnet|opus|haiku|fable)\b|cheapest model")
+                for setting in ("Claude `claude-opus-5-5`", "Codex `gpt-6.3-astra`",
+                                "reasoningEffort=medium", "Codex `gpt-6.2-sol`",
+                                "reasoningEffort=xhigh", "serviceTier=default", "Never use Luna.",
+                                "verifies each finding", "Only approved fallback",
+                                "OpenAI usage limit is hit", "stop and report", "Preserve permissions",
+                                "every child, reviewer and handoff brief"):
+                    self.assertIn(setting, normalized)
+                self.assertIn("3D/CAD design and SVG/vector/mock design", normalized)
+                lowered = text.lower()
+                self.assertNotIn("gpt-6-luna", lowered)
+                self.assertNotIn("no unasked fallback", lowered)
+                # Luna appears only in the prohibition; Opus only as the management model.
+                self.assertEqual(lowered.count("luna"), lowered.count("never use luna"))
+                self.assertNotRegex(lowered.replace("claude-opus-5-5", ""),
+                                    r"\b(glm|sonnet|opus|haiku|fable)\b|cheapest model")
+                models = set(re.findall(r"gpt-\d[\w.]*-[a-z]+", lowered))
+                self.assertLessEqual(models, {"gpt-6.3-astra", "gpt-6.2-sol"})
+
+    def test_organisation_files_carry_delegate_targets(self):
+        files = [ORG / "SKILL.md", *sorted((ORG / "roles").glob("*.md")),
+                 *sorted((ORG / "assets/briefs").glob("*.md")),
+                 ROOT / "implementation/SKILL.md", ROOT / "handoff/SKILL.md"]
+        for path in files:
+            with self.subTest(file=path.relative_to(ROOT)):
+                targets = [json.loads(match) for match in re.findall(r"`(\{\"providerInstanceId\".+?\})`", path.read_text())]
+                self.assertIn(ASTRA, targets)
+                self.assertIn(SOL, targets)
+                self.assertIn(OPUS, targets)
 
     def test_reviewer_target(self):
-        import json
-        import re
         source = (ORG / "roles/pr-review-manager.md").read_text()
         target = json.loads(re.search(r"`target` set to `(.+?)`", source)[1])
-        self.assertEqual(target, {"providerInstanceId": "codex", "model": "gpt-6-luna",
-                                  "options": {"reasoningEffort": "high", "serviceTier": "default"}})
+        self.assertEqual(target, SOL)
 
     def test_no_external_design_or_judgment_routing(self):
         self.assertIn("allow_implicit_invocation: false", (ROOT / "jev/agents/openai.yaml").read_text())

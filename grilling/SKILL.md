@@ -47,12 +47,16 @@ Use this only when no question tool is available in the current harness or mode:
 
 Each round of answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 
-Use Codex `gpt-6-luna` for every review pass, including initial, parallel
-and follow-up reviews. Use Codex `gpt-6.3-astra` for all other work,
-including orchestration, implementation and fixes. For both, set
-`reasoningEffort=high` and `serviceTier=default` (normal tier). Preserve
-permissions. If the required model or options are unavailable, stop and
-report the blocker. No unasked fallback. Verify the route before dispatch.
+Model rule (owner): management roles use Claude `claude-opus-5-5`, effort
+high. Implementation, fixes, 3D/CAD design and SVG/vector/mock design use
+Codex `gpt-6.3-astra` with `reasoningEffort=medium`; every review or audit
+uses Codex `gpt-6.2-sol` with `reasoningEffort=xhigh`, and the lead verifies
+each finding before acting on it. Codex work uses `serviceTier=default`.
+Never use Luna. Preserve permissions. Only approved fallback: when a Codex
+delegation fails because the OpenAI usage limit is hit, run that role on
+Claude `claude-opus-5-5`, tell your superior and switch back when the limit
+resets. For any other unavailability, stop and report. Include this rule
+in every child, reviewer and handoff brief. Verify the route before dispatch.
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent via t3 to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.
 

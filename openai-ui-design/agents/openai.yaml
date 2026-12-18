@@ -1,5 +1,5 @@
 interface:
   display_name: "OpenAI UI Design"
-  short_description: "UI design in Codex with gpt-6.3-astra at high effort"
+  short_description: "UI design in Codex with gpt-6.3-astra at medium effort"
 policy:
   allow_implicit_invocation: true

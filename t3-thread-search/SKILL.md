@@ -58,9 +58,6 @@ thread matched, not what it decided.
 
 ### Commands and output
 
-> **Temporarily disabled.** `--commands` and `--outputs` refuse to run, with
-> the error `tool_search_disabled`, until fixes from a privacy review land.
-
 `--commands` and `--outputs` are off by default; use either or both. To
 find which thread ran a command:
 
@@ -84,13 +81,13 @@ started outside T3 can't be mapped to a thread, so they are never searched.
 
 **Cost and speed.** Tool calls make up most of the state file (several GB
 on a busy machine), so searching them is slower than searching messages.
-With a filter that leaves less than half the calls (`--since`,
-`--project`, `--top-level-only`, `--exclude-archived`), the runner reads only
-those threads' calls through T3's thread index. For example, `--since 2d`
-took about 20 s on this machine. A full scan reads the whole table in short
-reads. That took about 5 to 10 minutes here with a cold disk cache, and
-less once the file is cached. Narrow with `--since` or `--project` when
-you can. Jev's cost doesn't change much: each candidate adds at most 3
+Before anything is read, every record of every eligible thread is checked
+for taint (see Privacy). With a filter that leaves less than half the
+records (`--since`, `--project`, `--top-level-only`, `--exclude-archived`),
+the runner reads only those threads' records through T3's thread index.
+Otherwise it scans the whole table in short reads, which takes minutes on
+this machine with a cold disk cache. Narrow with `--since` or `--project`
+when you can. Jev's cost doesn't change much: each candidate adds at most 3
 snippets of 300 characters.
 
 For a quick lookup among active threads, the built-in T3 `t3_thread_search`
@@ -124,9 +121,9 @@ billed.
   message's `text` field and the thread's metadata. It never extracts
   attachments or attachment context, and never opens T3's attachments
   folder. Tool calls are read only with `--commands` or `--outputs`.
-- **Tool calls.** The runner reads only these turn-item types:
+- **Tool calls.** The runner matches only these turn-item types:
   `command_execution`, `dynamic_tool`, `file_change`, `web_search` and
-  `file_search`. It never reads reasoning, plans or secret requests. From
+  `file_search`. It never extracts reasoning, plans or secret requests. From
   each call it extracts only the command side (`--commands`) or the result
   side (`--outputs`). It skips image and binary parts. A command or output
   is capped at 100,000 characters before matching, cut at a word edge so no
@@ -134,20 +131,37 @@ billed.
   with at most 3 per thread in the output and in what is sent to Jev.
 - **Credential reads are withheld.** When a call reads a credential store
   or dumps the environment, its output is never matched, printed or sent.
-  Examples: `.env*`, `.netrc`, `.git-credentials`, `*.pem` or `*.key`,
-  `id_*` SSH keys, an `auth/`, `secrets/`, `.ssh/` or `.gnupg/` folder,
-  `env`, `printenv`, `pass show`, `gpg -d`, `/proc/*/environ`, and
-  `request_secret`. The redacted command stays searchable. The stats count
-  withheld outputs.
+  Examples:
+  - credential files: `.env*`, `.netrc`, `.git-credentials`, `*.pem` or
+    `*.key`, `id_*` SSH keys, `*token*.txt` or `.json`, `secrets.y*ml`;
+  - credential folders: `auth/`, `secrets/`, `.ssh/`, `.gnupg/`;
+  - tool logins: `~/.claude/.credentials.json`, `~/.codex/auth.json`,
+    `gh/hosts.yml`, `gh auth token`, `~/.docker/config.json`,
+    `~/.kube/config`;
+  - environment dumps: `env`, `printenv`, `echo $VAR`, `os.environ`,
+    `process.env`, `/proc/*/environ`;
+  - secret tools: `pass show`, `gpg -d`, `request_secret`.
+
+  The redacted command stays searchable. The stats count withheld outputs.
 - **Secrets are redacted** from everything printed or sent to Jev. This
-  covers API keys and tokens (OpenAI-style, GitHub, GitLab, Slack, AWS,
-  Google, Stripe, Hugging Face, npm, Tailscale, Matrix, JWTs), private-key
-  blocks, passwords and `name=value` or `"name": value` secrets, and
-  `KEY=value` environment variables whose name ends in a credential word.
-  It also covers HTTP `Authorization`, `Cookie` and `X-Api-Key` headers,
-  `--password` or `--token` flags, `curl -u user:pass`, credentials in URLs
-  and long opaque strings. The whole text is redacted before an excerpt is
-  cut from it.
+  covers:
+  - API keys and tokens: OpenAI-style, GitHub, GitLab, Slack, AWS, Google,
+    Stripe, Hugging Face, npm, Tailscale, Matrix and JWTs;
+  - private-key blocks;
+  - passwords and other secrets in `name=value`, `name: value`,
+    `"name": value` and escaped `{\"name\":\"value\"}` forms, including
+    `pass:` and opaque `*key=` values;
+  - `KEY=value` environment variables whose name ends in a credential word;
+  - HTTP `Authorization`, `Cookie` and `X-Api-Key` headers, and bare
+    `Basic <base64>` credentials;
+  - `--password` and `--token` flags, `mysql -p<password>`, and
+    `curl -u user:pass`;
+  - credentials in URLs (the scheme is kept);
+  - bare hex strings of 32 or more characters, other than T3 thread ids.
+    This also blanks full git SHAs.
+  - long opaque strings.
+
+  The whole text is redacted before an excerpt is cut from it.
 - **Built-in privacy denylist.** The runner always excludes particular
   threads and projects, matched by id or by workspace path. It also
   excludes every thread descended from a denied thread:
@@ -161,10 +175,19 @@ billed.
   a denied thread's id. These are all filtered out in SQL before any title or
   message text is read.
 
-  The same denylist applies to tool calls, and it is applied in SQL before
-  a call's content reaches the runner. Calls made by a denied thread or a
-  thread in a denied project are dropped. So is any call in an allowed
-  thread that contains any of these:
+  A thread whose recorded history ever placed it in a denied project is
+  denied too. This covers a `thread.created` or metadata event naming the
+  project, T3's legacy thread table, and a project whose workspace was ever
+  under a denied root. Lineage is worked out from ids, parent links and
+  match flags only. No title or text of a denied thread is loaded.
+
+- **Indirect copies are handled by tainting.** An allowed thread can still
+  hold denied content. Its agent may have read a denied folder, or a store
+  holding copies of every thread, or been sent content by a denied thread.
+  Such a thread is **tainted** and left out of the results entirely: its
+  title, messages and tool calls are never shown or sent to Jev. A thread
+  is tainted when any of its records (tool calls, messages, reasoning)
+  names any of these:
   - a denied thread or project id, in any form: plain, %-encoded or
     double-encoded, or just its uuid or hash (such as a `t3_thread_read` of
     a denied thread);
@@ -174,14 +197,37 @@ billed.
     (`-home-user-Documents-Relationship`);
   - a T3 worktree of a denied project (`worktrees/<Project>-...`), or a
     denied thread's worktree path;
-  - T3's `userdata/attachments/` folder.
+  - a store that holds copies of other threads: T3's `statev2.sqlite`,
+    `userdata/logs` and `userdata/attachments`, Claude's `.claude/projects`
+    and history, Codex's `.codex/sessions` and history, or OpenCode's
+    `.local/share/opencode`.
+
+  A thread is also tainted if it received a message from a denied or
+  unknown thread (a sent message, child notification or completion, or any
+  mention of a denied id), or a context transfer from one. The whole thread
+  is tainted, not just the one call. Claude's shell keeps its working
+  directory between calls, so after `cd ~/Documents/Relationship` a plain
+  `cat notes.md` is a copy too. Taint errs towards leaving threads out:
+  any thread that so much as mentions a denied path is left out.
+
+  How taint is checked:
+  - **With `--commands` or `--outputs`,** every eligible thread is checked
+    before anything is read. SQL returns only ids and a match flag for each
+    record. Tainted threads' messages and calls are never read; their titles
+    are listed with the rest but never shown. Matching calls are then read
+    and checked again in SQL.
+  - **Without them,** threads that received denied content are dropped
+    before messages are read. The top candidates are then checked in rank
+    order through T3's thread index until enough clean ones are found.
+    Tainted threads' messages may be read in this mode, but they never
+    reach the output or Jev.
 
   Calls whose thread is missing from T3's thread table can't be checked, so
-  they are counted ("unmapped tool calls skipped unread") and never read. A thread created while a search runs is skipped,
-  because it was not checked against the denylist. The denylist is set in the
-  script and can't be switched off. You can add exclusions in
-  `~/.config/agent-skills/config.json` (or the file `AGENT_SKILLS_CONFIG`
-  names):
+  they are counted ("unmapped tool calls skipped unread") and never read. A
+  thread created while a search runs is skipped, because it was not checked
+  against the denylist. The denylist is set in the script and can't be
+  switched off. You can add exclusions in `~/.config/agent-skills/config.json`
+  (or the file `AGENT_SKILLS_CONFIG` names):
 
   ```json
   {"t3-thread-search": {"exclude_threads": [], "exclude_projects": [], "exclude_workspaces": []}}
@@ -200,11 +246,11 @@ with `unsupported_state_schema` on an older one.
 
 - By default only messages are searched. Add `--commands` or `--outputs` for
   tool calls; plans and reasoning are never searched.
-- The path check on tool calls matches text, so a command that reaches a
-  denied folder without naming it in one of those forms is not caught, for
-  example `cd ~/Documents/Relationship` in one call and `cat notes.md` in
-  the next. T3 may also shorten very long tool output in its own
-  record, so a match that would fall in the dropped part isn't found.
+- Taint matches text. A thread that reaches a denied folder without ever
+  naming it in one of those forms is not caught. One example is a shell
+  variable built from parts, such as `d=Rel; cd ~/Documents/${d}ationship`.
+  T3 may also shorten very long tool output in its own record, so a match
+  that would fall in the dropped part isn't found.
 - Words of up to three letters (such as `ci` or `key`) match only as whole
   words. One- and two-letter words are left out of the message prefilter,
   so in messages they count only alongside a longer word. They still count

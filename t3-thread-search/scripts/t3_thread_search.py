@@ -47,9 +47,12 @@ TOOL_TEXT_CHARS = 100_000  # command or output text kept per tool call before ma
 TOOL_EXCERPT_CHARS = 300   # per snippet
 MAX_TOOL_EXCERPTS = 3      # snippets per thread, printed and sent to Jev
 TOOL_KINDS = ("commands", "outputs")
-# Temporary guard: --commands/--outputs refuse to run until the review's privacy fixes land.
-TOOL_SEARCH_DISABLED = ("--commands and --outputs are disabled until privacy fixes from review land; "
-                        "search titles and messages without them.")
+# Stores that hold copies of other threads' content. A tool call naming one is denied and taints
+# its thread, like a denied path: T3's state, logs and attachments, Claude, Codex and OpenCode
+# transcripts and histories.
+COPY_STORES = ("statev2.sqlite", "/userdata/state.sqlite", "/userdata/logs", "/userdata/attachments",
+               ".claude/projects", ".claude/history", ".codex/sessions", ".codex/archived_sessions",
+               ".codex/history", ".local/share/opencode")
 STOPWORDS = frozenset("""
 a an and are as at be by for from has have how i in is it its of on or that the this to was were what
 when where which who why with about into thread threads find search me my we our you your did do does
@@ -94,10 +97,23 @@ SECRET_PATTERNS = [
     # Command-line credentials: --password x, --token=x, curl -u user:pass.
     (re.compile(r"""(?i)((?<![\w-])--?(?:password|passwd|pass|token|api-key|apikey|secret|client-secret|access-token|auth-token)(?:\s+|=))("[^"\n]*"|'[^'\n]*'|\S+)"""),
      r"\1[redacted]"),
-    (re.compile(r"""((?:^|\s)(?:-u|--user)\s+)("[^"\n]*"|'[^'\n]*'|\S+)"""), r"\1[redacted]"),
-    # name=value, name: value and JSON "name": "value"; the name is kept, the value replaced.
-    (re.compile(r"(?i)(\b" + _SECRET_NAME + r"""["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"',;}]+)"""), r"\1[redacted]"),
-    re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@"),  # credentials in URLs
+    # -u/--user user:password (curl, wget...); a bare -u (sort -u) is left alone.
+    (re.compile(r"""((?:^|\s)(?:-u|--user)(?:\s+|=))("[^"\n]*:[^"\n]*"|'[^'\n]*:[^'\n]*'|[^\s:]*:\S+)"""), r"\1[redacted]"),
+    # mysql -p<password> (attached, no space).
+    (re.compile(r"""(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;&]*?\s-p)(?=\S)("[^"\n]*"|'[^'\n]*'|\S+)"""),
+     r"\1[redacted]"),
+    # Bare HTTP Basic credentials: base64 with a digit, +, /, = or an inner capital (not "basic setup").
+    re.compile(r"(?i:\bbasic)\s+(?=[A-Za-z0-9+/][A-Za-z0-9+/]*[0-9+/A-Z=])[A-Za-z0-9+/]{8,}={0,2}"),
+    # name=value, name: value, JSON "name": "value", also escaped JSON {\"name\":\"value\"}; the
+    # name is kept, the value replaced.
+    (re.compile(r"(?i)(\b(?:" + _SECRET_NAME + r"""|pass)\\*["']?\s*[:=]\s*)(\\*"[^\n]*?\\*"|'[^'\n]*'|[^\s"',;}\\]+)"""),
+     r"\1[redacted]"),
+    # *key=value and "key": "value" with an opaque value (has a digit, 16+ characters).
+    (re.compile(r"""(?i)(\b[A-Za-z0-9_.-]*key\\*["']?\s*[:=]\s*\\*["']?)(?=[A-Za-z0-9+/_=.-]*\d)[A-Za-z0-9+/_=.-]{16,}"""),
+     r"\1[redacted]"),
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/:@]+:[^\s/@]+@"), r"\1[redacted]@"),  # credentials in URLs
+    # Bare lowercase hex of 32+ characters (API keys, secrets), except T3 launch-thread ids.
+    re.compile(r"(?<![0-9a-fA-F])(?<!launch:)(?<!launch%3A)(?<!launch%253A)[0-9a-f]{32,}(?![0-9a-fA-F])"),
     # Long mixed-case base64-like runs are treated as opaque credentials.
     re.compile(r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*[A-Z])(?=[A-Za-z0-9+/_-]*[0-9])[A-Za-z0-9+/_-]{40,}={0,2}"),
 ]
@@ -115,10 +131,14 @@ def redact(text):
 
 # A tool call that reads a credential store or dumps the environment: its output is withheld entirely.
 SECRET_SOURCE = re.compile(r"""(?ix)
-    (?:^|[\s/'"=<:])(?:\.env(?:\.[\w-]+)?|\.netrc|\.git-credentials|\.pgpass|\.npmrc|\.pypirc|credentials(?:\.\w+)?
-        |id_(?:rsa|dsa|ecdsa|ed25519)|[\w.-]+\.(?:pem|key|p12|pfx|kdbx|keystore))(?=$|[\s'";|&)>,}])
+    (?:^|[\s/'"=<:])(?:\.env(?:\.[\w-]+)?|\.netrc|\.git-credentials|\.pgpass|\.npmrc|\.pypirc|\.?credentials(?:\.\w+)?
+        |id_(?:rsa|dsa|ecdsa|ed25519)|[\w.-]+\.(?:pem|key|p12|pfx|kdbx|keystore)
+        |[\w.-]*tokens?(?:[\w.-]*)\.(?:txt|json|ya?ml)|secrets?\.(?:ya?ml|json|toml|env))(?=$|[\s'";|&)>,}])
     | /(?:auth|secrets?|\.ssh|\.gnupg|\.password-store)(?:/|$|[\s'"])
+    | \.codex/auth\.json | \.claude/\.credentials | gh/hosts\.ya?ml | \.docker/config\.json | \.kube/config
+    | \bgh\s+auth\s+token\b
     | (?:^|[\s;|&(])(?:printenv|env|set|export\s+-p|declare\s+-x)\s*(?=$|[;|&)])
+    | \bprintenv\b | \becho\s+[^|;&\n]*\$ | \bos\.environ\b | \bprocess\.env\b | \bENV\[
     | \bsecret-tool\b | \bpass\s+show\b | \bgpg\s+(?:-d|--decrypt)\b | \bsecurity\s+find-\w+-password\b
     | request_secret | /proc/\S*/environ
 """)
@@ -267,6 +287,17 @@ def _path_forms(root):
     return {f for f in forms if len(f) >= 4}
 
 
+def _minimal(forms):
+    """Drop every form that contains a shorter one: a substring test on the shorter already covers it
+    (LIKE is case-insensitive for ASCII, so compare folded)."""
+    kept = []
+    for form in sorted({f for f in forms if f}, key=lambda f: (len(f), f)):
+        folded = form.casefold()
+        if not any(k.casefold() in folded for k in kept):
+            kept.append(form)
+    return kept
+
+
 @dataclass
 class Denylist:
     threads: set
@@ -284,16 +315,18 @@ class Denylist:
                 forms.update({suffix, urllib.parse.quote(suffix, safe="")})
         return sorted(_like(f) for f in forms if f)
 
+    def id_like_patterns(self):
+        """LIKE patterns for any mention of a denied thread or project, by id, encoding, uuid or hash."""
+        return sorted(_like(f) for f in _minimal(_id_forms((*self.threads, *self.projects))))
+
     def tool_patterns(self):
-        """LIKE patterns that drop a tool call: any mention of a denied thread or project (in any
-        encoding, by its uuid or hash), any denied workspace path, and T3's attachments folder."""
-        forms = set()
-        for value in (*self.threads, *self.projects):
-            forms.update({value, urllib.parse.quote(value, safe=""), _id_core(value)})
+        """LIKE patterns that deny a tool call (and taint its thread): any mention of a denied thread or
+        project, any denied workspace or worktree path, and any store that holds copies of other
+        threads' content (T3's state, logs and attachments, provider transcripts)."""
+        forms = _id_forms((*self.threads, *self.projects)) | set(COPY_STORES)
         for root in self.workspaces:
             forms.update(_path_forms(root))
-        forms.add("/userdata/attachments/")
-        return sorted(_like(f) for f in forms if f)
+        return sorted(_like(f) for f in _minimal(forms))
 
 
 def denied_ids(con, extra_threads=(), extra_projects=(), extra_workspaces=()):
@@ -302,7 +335,9 @@ def denied_ids(con, extra_threads=(), extra_projects=(), extra_workspaces=()):
     A thread is denied if it is listed, belongs to a denied project or workspace, or descends from
     a denied thread: as a subagent (parent or root), a fork, or a thread a denied thread launched
     (the sender of its first message; T3 records no lineage for launched threads).
-    Only IDs, project roots, lineage pointers and senders are read here, never titles or text.
+    A thread whose recorded history ever placed it in a denied project is denied too.
+    Only IDs, project roots, lineage pointers, senders and event metadata are read here, never
+    titles or message text.
     """
     deny_threads = set(DENY_THREADS) | set(extra_threads)
     deny_projects = set(DENY_PROJECTS) | set(extra_projects)
@@ -312,6 +347,9 @@ def denied_ids(con, extra_threads=(), extra_projects=(), extra_workspaces=()):
         roots[project_id] = root
         if _under(root, workspaces):
             deny_projects.add(project_id)
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
+    deny_projects |= _projects_once_under(con, tables, workspaces)
+    deny_threads |= _threads_once_in(con, tables, deny_projects, workspaces)
     rows = con.execute("""
         SELECT t.rowid, t.thread_id, t.project_id,
                CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.parentThreadId') END,
@@ -340,6 +378,53 @@ def denied_ids(con, extra_threads=(), extra_projects=(), extra_workspaces=()):
     denied_roots = set(workspaces) | {roots[p] for p in deny_projects if roots.get(p)}
     denied_roots |= {worktrees[t] for t in deny_threads if t in worktrees}
     return Denylist(deny_threads, deny_projects, snapshot, tuple(sorted(denied_roots)))
+
+
+def _id_forms(values):
+    """Every form an id takes inside a stored record: plain, %-encoded, and its uuid or hash alone."""
+    forms = set()
+    for value in values:
+        forms.update({value, urllib.parse.quote(value, safe=""), _id_core(value)})
+        if value.startswith("thread:"):  # delegated child: its task id is node:<same suffix>
+            suffix = value[len("thread:"):]
+            forms.update({suffix, urllib.parse.quote(suffix, safe="")})
+    return {f for f in forms if f}
+
+
+def _projects_once_under(con, tables, workspaces):
+    """Projects whose recorded history ever put their workspace under a denied root. Reads only the
+    project id and the workspaceRoot field of project events."""
+    if "orchestration_events" not in tables:
+        return set()
+    sql = """SELECT stream_id, CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.workspaceRoot') END
+             FROM orchestration_events WHERE aggregate_kind = 'project'"""
+    return {pid for pid, root in con.execute(sql) if isinstance(root, str) and _under(root, workspaces)}
+
+
+def _threads_once_in(con, tables, deny_projects, workspaces):
+    """Threads whose own metadata events (thread.created, thread.metadata-updated and the other
+    thread.* events that carry it) ever set projectId to a denied project or worktreePath under a
+    denied root, or whose legacy (v1) record sits in one: a thread moved out of a denied project
+    stays denied. Reads only the thread id and those two fields; message and turn-item events,
+    which merely mention ids in their text, are not lineage."""
+    found = set()
+    fields = """CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.projectId') END,
+                CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END"""
+
+    def check(rows):
+        for thread_id, project_id, worktree in rows:
+            if project_id in deny_projects or (isinstance(worktree, str) and _under(worktree, workspaces)):
+                found.add(thread_id)
+
+    if "orchestration_events" in tables:
+        check(con.execute(f"""SELECT stream_id, {fields} FROM orchestration_events
+                              WHERE aggregate_kind = 'thread' AND event_type LIKE 'thread.%'"""))
+    if "orchestration_v2_events" in tables:
+        check(con.execute(f"""SELECT thread_id, {fields} FROM orchestration_v2_events
+                              WHERE event_type LIKE 'thread.%'"""))
+    if "projection_threads" in tables:  # T3's legacy (v1) thread table
+        check(con.execute("SELECT thread_id, project_id, worktree_path FROM projection_threads"))
+    return found
 
 
 def _placeholders(values):
@@ -434,12 +519,13 @@ def _excerpt(text, terms, size=EXCERPT_CHARS):
     return ("…" if start else "") + piece + ("…" if start + size < len(text) else "")
 
 
-def scan_messages(con, threads, terms, deny, roles=None, stats=None):
+def scan_messages(con, threads, terms, deny, roles=None, stats=None, skip=()):
     """Scan message text in short rowid-bounded reads; only the `text` field is extracted.
 
     Besides messages in denied threads, SQL drops messages a denied thread sent or delivered into
     an allowed thread (sender, child notification, delegated completion or any mention of its id),
-    and messages from threads created after the denylist was built.
+    and messages from threads created after the denylist was built. Threads in `skip` (tainted) are
+    left out in SQL too, so their messages are never read.
     """
     if not terms or not threads:
         return
@@ -448,6 +534,7 @@ def scan_messages(con, threads, terms, deny, roles=None, stats=None):
     deny_threads = deny.threads
     dt_list, dp_list = sorted(deny.threads), sorted(deny.projects)
     id_likes = deny.id_patterns()
+    skip_list = sorted(skip) or ["\x00none"]
     like_clause = " OR ".join("m.payload_json LIKE ? ESCAPE '\\'" for _ in long_terms)
     mention_clause = " AND ".join("m.payload_json NOT LIKE ? ESCAPE '\\'" for _ in id_likes) or "1"
     known = f"""SELECT thread_id FROM orchestration_v2_projection_threads
@@ -461,6 +548,7 @@ def scan_messages(con, threads, terms, deny, roles=None, stats=None):
         FROM orchestration_v2_projection_messages AS m
         WHERE m.rowid > ? AND m.rowid <= ?
           AND m.thread_id IN ({known})
+          AND m.thread_id NOT IN ({_placeholders(skip_list)})
           AND ({sender} IS NULL OR {sender} IN ({known}))
           AND ({child} IS NULL OR {child} IN ({known}))
           AND {mention_clause}
@@ -470,7 +558,7 @@ def scan_messages(con, threads, terms, deny, roles=None, stats=None):
     scanned = 0
     for low in range(0, max_rowid, SCAN_CHUNK):
         known_args = [deny.snapshot, *dt_list, *dp_list]
-        args = [low, low + SCAN_CHUNK, *known_args, *known_args, *known_args, *id_likes, *likes]
+        args = [low, low + SCAN_CHUNK, *known_args, *skip_list, *known_args, *known_args, *id_likes, *likes]
         rows = con.execute(sql, args).fetchall()
         for thread_id, role, created, text in rows:
             thread = threads.get(thread_id)
@@ -508,10 +596,14 @@ _BINARY_KEYS = frozenset({"data", "base64", "image", "image_url", "imageUrl", "b
 
 
 def _cut(text, limit):
-    """Cap text; a cut never leaves a partial token behind (it could be the start of a secret)."""
+    """Cap text; a cut never leaves a partial token behind (it could be the start of a secret).
+    Linear: walks back from the cut to the last whitespace."""
     if len(text) <= limit:
         return text
-    return re.sub(r"\S*$", "", text[:limit])
+    end = limit
+    while end and not text[end - 1].isspace():
+        end -= 1
+    return text[:end]
 
 
 def _leaves(value, out, budget, label=False):
@@ -559,111 +651,182 @@ def tool_texts(item):
     return tool[:80], _cut("\n".join(command), TOOL_TEXT_CHARS), _cut("\n".join(output), TOOL_TEXT_CHARS)
 
 
-def scan_tools(con, threads, terms, deny, kinds, stats=None):
-    """Scan T3's tool-call turn items (commands and/or outputs) in short rowid-bounded reads.
+class Taint:
+    """Allowed threads that may hold denied content: searched by nothing, shown nowhere.
 
-    Each item carries its T3 thread id, so a match maps to exactly one thread. SQL drops, before any
-    payload reaches Python: items of denied or unknown threads, items of threads created after the
-    denylist was built, and any item that mentions a denied thread or project id (in any encoding),
-    a denied workspace or worktree path, or T3's attachments folder. Items whose thread is not in
-    T3's thread table are only counted, never read. A call that reads a credential store has its
-    output withheld; everything kept is redacted before it is excerpted.
+    A thread is tainted if any of its records (tool calls, messages, reasoning) names a denied
+    thread or project id in any encoding, a denied workspace or worktree path, or a store that holds
+    copies of other threads (T3's state, logs and attachments, provider transcripts). A thread is also
+    tainted if it received a message from a denied or unknown thread (sent, child notification or
+    completion, or any mention of a denied id), or a context transfer from one. Claude's shell keeps
+    its working directory between calls, so after `cd <denied>` a plain `cat x` is a copy too.
+    Only ids and SQL match flags come back to Python here; no payload is read.
     """
-    if not terms or not threads or not kinds:
-        return
-    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
-    if TURN_ITEMS not in names:
+
+    def __init__(self, con, deny):
+        self.con, self.deny = con, deny
+        self.tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
+        self.available = TURN_ITEMS in self.tables
+        dt_list, dp_list = sorted(deny.threads), sorted(deny.projects)
+        self.known = f"""SELECT thread_id FROM orchestration_v2_projection_threads
+                         WHERE rowid <= ? AND thread_id NOT IN ({_placeholders(dt_list)})
+                           AND project_id NOT IN ({_placeholders(dp_list)})"""
+        self.known_args = [deny.snapshot, *dt_list, *dp_list]
+        self.deny_likes = deny.tool_patterns()
+        self.denied_expr = " OR ".join("i.payload_json LIKE ? ESCAPE '\\'" for _ in self.deny_likes) or "0"
+        self.max_rowid = (con.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {TURN_ITEMS}").fetchone()[0]
+                          if self.available else 0)
+        self.clean = set()
+        self.tainted = self._received()
+        self.received = len(self.tainted)
+
+    def _received(self):
+        sender = "CASE WHEN json_valid(m.payload_json) THEN json_extract(m.payload_json, '$.senderThreadId') END"
+        child = "CASE WHEN json_valid(m.payload_json) THEN json_extract(m.payload_json, '$.notification.source.childThreadId') END"
+        likes = self.deny.id_like_patterns()
+        mention = " OR ".join("m.payload_json LIKE ? ESCAPE '\\'" for _ in likes) or "0"
+        sql = f"""SELECT DISTINCT m.thread_id FROM orchestration_v2_projection_messages AS m
+                  WHERE ({sender} IS NOT NULL AND {sender} NOT IN ({self.known}))
+                     OR ({child} IS NOT NULL AND {child} NOT IN ({self.known}))
+                     OR {mention}"""
+        found = {r[0] for r in self.con.execute(sql, [*self.known_args, *self.known_args, *likes])}
+        transfers = "orchestration_v2_projection_context_transfers"
+        if transfers in self.tables:
+            found |= {r[0] for r in self.con.execute(
+                f"SELECT DISTINCT target_thread_id FROM {transfers} WHERE source_thread_id NOT IN ({self.known})",
+                self.known_args)}
+        return found
+
+    def check(self, thread_id):
+        """Taint check for one thread through the thread index; stops at the first denied record."""
+        if thread_id in self.tainted or thread_id in self.deny.threads:
+            return True
+        if thread_id in self.clean or not self.available:
+            return False
+        row = self.con.execute(
+            f"SELECT 1 FROM {TURN_ITEMS} AS i WHERE i.thread_id = ? AND i.rowid <= ? AND ({self.denied_expr}) LIMIT 1",
+            [thread_id, self.max_rowid, *self.deny_likes]).fetchone()
+        (self.tainted if row else self.clean).add(thread_id)
+        return bool(row)
+
+
+def tool_status_pass(taint, threads, terms, stats):
+    """Pass 1 of tool search, over every record of every eligible thread in short reads.
+
+    SQL returns only (rowid, thread id, status): 1 if the record is denied (its thread is tainted),
+    2 if it is a tool call matching the query, 0 otherwise. Returns the matching calls of threads
+    that stay untainted; their payloads are read in pass 2 (fetch_tool_matches)."""
+    con = taint.con
+    if not taint.available:
         raise SearchError("unsupported_state_schema", missing=[TURN_ITEMS],
                           hint="This T3 state has no tool-call records; search without --commands/--outputs.")
     long_terms = [t for t in terms if len(t.text) >= 3] or terms
-    dt_list, dp_list = sorted(deny.threads), sorted(deny.projects)
-    deny_likes = deny.tool_patterns()
-    types = list(TOOL_ITEM_TYPES)
-    known = f"""SELECT thread_id FROM orchestration_v2_projection_threads
-                WHERE rowid <= ? AND thread_id NOT IN ({_placeholders(dt_list)})
-                  AND project_id NOT IN ({_placeholders(dp_list)})"""
-    like_clause = " OR ".join("i.payload_json LIKE ? ESCAPE '\\'" for _ in long_terms)
-    deny_clause = " AND ".join("i.payload_json NOT LIKE ? ESCAPE '\\'" for _ in deny_likes) or "1"
-    # A sequential rowid scan (unary + keeps SQLite off the thread index). The in-row type and thread
-    # tests come first, so other rows are skipped before their payload (often in overflow pages) is
-    # read; the term LIKE then limits the costlier denial LIKEs.
-    sql = f"""
-        SELECT i.thread_id, i.updated_at, i.payload_json
-        FROM {TURN_ITEMS} AS i
-        WHERE i.rowid > ? AND i.rowid <= ?
-          AND +i.type IN ({_placeholders(types)})
-          AND +i.thread_id IN ({known})
-          AND ({like_clause})
-          AND {deny_clause}"""
-    # Tool-call counts per thread, from the thread index alone (no payload is read). Items whose thread
-    # is not in T3's thread table can't be mapped or checked against the denylist: counted, never read.
-    count_sql = f"""SELECT thread_id, COUNT(*) FROM {TURN_ITEMS}
-                    WHERE type IN ({_placeholders(types)}) GROUP BY thread_id"""
-    all_threads = {r[0] for r in con.execute("SELECT thread_id FROM orchestration_v2_projection_threads")}
-    per_thread = dict(con.execute(count_sql, types).fetchall())
-    unmapped = sum(n for t, n in per_thread.items() if t not in all_threads)
-    eligible = sum(per_thread.get(t, 0) for t in threads)
-    max_rowid = con.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {TURN_ITEMS}").fetchone()[0]
     likes = [t.like for t in long_terms]
-    known_args = [deny.snapshot, *dt_list, *dp_list]
-    if eligible * 2 < sum(per_thread.values()):
-        # Filters (--since, --project, ...) leave under half the tool calls: read only those threads'
-        # items through the thread index instead of the whole table.
-        thread_sql = sql.replace("i.rowid > ? AND i.rowid <= ?", "i.thread_id = ? AND i.rowid <= ?")
-        batches = ((thread_sql, [thread_id, max_rowid]) for thread_id in sorted(threads) if per_thread.get(thread_id))
+    types = list(TOOL_ITEM_TYPES)
+    match_expr = " OR ".join("i.payload_json LIKE ? ESCAPE '\\'" for _ in long_terms)
+    # Unary + keeps SQLite on the rowid (or thread) range; the in-row thread test runs before the
+    # payload is touched.
+    status_sql = f"""
+        SELECT i.rowid, i.thread_id,
+               CASE WHEN {taint.denied_expr} THEN 1
+                    WHEN +i.type IN ({_placeholders(types)}) AND ({match_expr}) THEN 2 ELSE 0 END
+        FROM {TURN_ITEMS} AS i
+        WHERE i.rowid > ? AND i.rowid <= ? AND +i.thread_id IN ({taint.known})"""
+    args = [*taint.deny_likes, *types, *likes]
+    # Record counts per thread, from the thread index alone (no payload is read). Tool calls whose
+    # thread is not in T3's thread table can't be mapped or checked: counted, never read.
+    per_thread = dict(con.execute(f"SELECT thread_id, COUNT(*) FROM {TURN_ITEMS} GROUP BY thread_id").fetchall())
+    all_threads = {r[0] for r in con.execute("SELECT thread_id FROM orchestration_v2_projection_threads")}
+    unmapped = con.execute(f"""SELECT COUNT(*) FROM {TURN_ITEMS} WHERE type IN ({_placeholders(types)})
+                               AND thread_id NOT IN (SELECT thread_id FROM orchestration_v2_projection_threads)""",
+                           types).fetchone()[0]
+    eligible = sum(per_thread.get(t, 0) for t in threads)
+    if eligible * 2 < sum(n for t, n in per_thread.items() if t in all_threads):
+        # Filters (--since, --project, ...) leave under half the records: read only those threads'
+        # records through the thread index instead of the whole table.
+        statement = status_sql.replace("i.rowid > ? AND i.rowid <= ?", "i.thread_id = ? AND i.rowid <= ?")
+        batches = [[thread_id, taint.max_rowid] for thread_id in sorted(threads) if per_thread.get(thread_id)]
         mode = "per-thread"
     else:
-        batches = ((sql, [low, low + TOOL_SCAN_CHUNK]) for low in range(0, max_rowid, TOOL_SCAN_CHUNK))
+        statement = status_sql
+        batches = [[low, low + TOOL_SCAN_CHUNK] for low in range(0, taint.max_rowid, TOOL_SCAN_CHUNK)]
         mode = "full"
-    matched = withheld = reads = 0
-    for statement, bounds in batches:
-        rows = con.execute(statement, [*bounds, *types, *known_args, *likes, *deny_likes]).fetchall()
-        reads += 1
-        for thread_id, created, payload in rows:
-            thread = threads.get(thread_id)
-            if thread is None or thread_id in deny.threads:
-                continue
-            try:
-                item = json.loads(payload)
-            except (TypeError, ValueError):
-                continue
+    candidates, denied_records = [], 0
+    for bounds in batches:
+        for rowid, thread_id, status in con.execute(statement, [*args, *bounds, *taint.known_args]).fetchall():
+            if status == 1:
+                denied_records += 1
+                taint.tainted.add(thread_id)
+            elif status == 2:
+                candidates.append((rowid, thread_id))
+    stats.update({"tool_scan": mode, "tool_reads": len(batches), "tool_calls_unmapped": unmapped,
+                  "denied_records": denied_records})
+    return [(rowid, thread_id) for rowid, thread_id in candidates if thread_id not in taint.tainted]
+
+
+def fetch_tool_matches(taint, threads, candidates, terms, kinds, stats):
+    """Pass 2: read the matching calls of untainted threads (re-checked in SQL), extract the
+    command and/or output, withhold credential reads and redact before excerpting."""
+    long_terms = [t for t in terms if len(t.text) >= 3] or terms
+    likes = [t.like for t in long_terms]
+    types = list(TOOL_ITEM_TYPES)
+    match_expr = " OR ".join("i.payload_json LIKE ? ESCAPE '\\'" for _ in long_terms)
+    fetch_sql = f"""
+        SELECT i.thread_id, i.updated_at, i.payload_json FROM {TURN_ITEMS} AS i
+        WHERE i.rowid = ? AND i.thread_id = ? AND +i.type IN ({_placeholders(types)})
+          AND +i.thread_id IN ({taint.known}) AND NOT ({taint.denied_expr}) AND ({match_expr})"""
+    matched = withheld = skipped = 0
+    for rowid, thread_id in candidates:
+        thread = threads.get(thread_id)
+        if thread is None or thread_id in taint.deny.threads or thread_id in taint.tainted:
+            continue  # never fetched
+        row = taint.con.execute(fetch_sql, [rowid, thread_id, *types, *taint.known_args, *taint.deny_likes,
+                                            *likes]).fetchone()
+        if row is None:
+            continue
+        thread_id, created, payload = row
+        if thread_id in taint.deny.threads or thread_id in taint.tainted:
+            continue  # defence in depth
+        try:
+            item = json.loads(payload)
             if not isinstance(item, dict):
                 continue
             tool, command, output = tool_texts(item)
-            if "outputs" in kinds and output and SECRET_SOURCE.search(command):
-                withheld += 1
-                output = ""
-            fields = [(k, t) for k, t in (("command", command if "commands" in kinds else ""),
-                                          ("output", output if "outputs" in kinds else "")) if t]
-            hit, best = {}, None
-            for kind, text in fields:
-                lowered = text.lower()
-                counts = {t.text: len(t.pattern.findall(lowered)) for t in terms}
-                found = {k: v for k, v in counts.items() if v}
-                for key, value in found.items():
-                    hit[key] = hit.get(key, 0) + value
-                if found and (best is None or len(found) > best[0]):
-                    best = (len(found), kind, text)
-            if not hit:
-                continue
-            matched += 1
-            thread.matched_tools += 1
-            if len(terms) > 1 and len(hit) == len(terms):
-                thread.full_tools += 1
-            for key, value in hit.items():
-                thread.tool_hits[key] = thread.tool_hits.get(key, 0) + value
-            created = created or ""
-            thread.first_hit = min(filter(None, (thread.first_hit, created)), default=created)
-            thread.last_hit = max(filter(None, (thread.last_hit, created)), default=created)
-            distinct, kind, text = best
-            # Redact the whole (capped) text first, so a secret cut at the excerpt edge can't slip through.
-            excerpt = _excerpt(redact(text), terms, TOOL_EXCERPT_CHARS)
-            thread.tool_excerpts.append((len(hit), created, kind, redact(tool), excerpt))
-            thread.tool_excerpts.sort(key=lambda e: (-e[0], e[1]))
-            del thread.tool_excerpts[MAX_TOOL_EXCERPTS * 2:]
-    if stats is not None:
-        stats.update({"tool_scan": mode, "tool_reads": reads, "matched_tool_calls": matched,
-                      "tool_outputs_withheld": withheld, "tool_calls_unmapped": unmapped, "max_tool_rowid": max_rowid})
+        except (TypeError, ValueError, RecursionError):
+            skipped += 1
+            continue
+        if "outputs" in kinds and output and SECRET_SOURCE.search(command):
+            withheld += 1
+            output = ""
+        fields = [(k, t) for k, t in (("command", command if "commands" in kinds else ""),
+                                      ("output", output if "outputs" in kinds else "")) if t]
+        hit, best = {}, None
+        for kind, text in fields:
+            lowered = text.lower()
+            counts = {t.text: len(t.pattern.findall(lowered)) for t in terms}
+            found = {k: v for k, v in counts.items() if v}
+            for key, value in found.items():
+                hit[key] = hit.get(key, 0) + value
+            if found and (best is None or len(found) > best[0]):
+                best = (len(found), kind, text)
+        if not hit:
+            continue
+        matched += 1
+        thread.matched_tools += 1
+        if len(terms) > 1 and len(hit) == len(terms):
+            thread.full_tools += 1
+        for key, value in hit.items():
+            thread.tool_hits[key] = thread.tool_hits.get(key, 0) + value
+        created = created or ""
+        thread.first_hit = min(filter(None, (thread.first_hit, created)), default=created)
+        thread.last_hit = max(filter(None, (thread.last_hit, created)), default=created)
+        _, kind, text = best
+        # Redact the whole (capped) text first, so a secret cut at the excerpt edge can't slip through.
+        excerpt = _excerpt(redact(text), terms, TOOL_EXCERPT_CHARS)
+        thread.tool_excerpts.append((len(hit), created, kind, redact(tool), excerpt))
+        thread.tool_excerpts.sort(key=lambda e: (-e[0], e[1]))
+        del thread.tool_excerpts[MAX_TOOL_EXCERPTS * 2:]
+    stats.update({"matched_tool_calls": matched, "tool_outputs_withheld": withheld, "tool_calls_unparsed": skipped})
 
 
 def _flat(text):
@@ -726,15 +889,39 @@ def stage1(con, query, *, projects=(), since=None, until=None, roles=None, inclu
     terms = parse_terms(query)
     stats = {"threads_eligible": len(threads), "privacy_excluded_threads": len(deny.threads),
              "terms": [t.text for t in terms], "sources": ["titles", "messages", *[k for k in TOOL_KINDS if k in tool_kinds]]}
-    scan_messages(con, threads, terms, deny, roles, stats)
-    if tool_kinds:
-        scan_tools(con, threads, terms, deny, set(tool_kinds), stats)
+    taint = Taint(con, deny)
+    # Threads that received content from a denied thread are left out entirely, before any read.
+    for thread_id in [t for t in threads if t in taint.tainted]:
+        del threads[thread_id]
+    full_taint = bool(tool_kinds and terms)
+    if full_taint:
+        # Tool search: taint every eligible thread first, so a tainted thread's messages and calls
+        # are never read.
+        candidates = tool_status_pass(taint, threads, terms, stats)
+        for thread_id in [t for t in threads if t in taint.tainted]:
+            del threads[thread_id]
+        scan_messages(con, threads, terms, deny, roles, stats, skip=taint.tainted)
+        fetch_tool_matches(taint, threads, candidates, terms, set(tool_kinds), stats)
+    else:
+        scan_messages(con, threads, terms, deny, roles, stats, skip=taint.tainted)
     score_threads(threads, terms, query)
     if terms:
         ranked = [t for t in threads.values() if t.stage1 > 0]
         ranked.sort(key=lambda t: (t.stage1, t.updated), reverse=True)
     else:  # filters only: newest first
         ranked = sorted(threads.values(), key=lambda t: t.updated, reverse=True)
+    if not full_taint:
+        # Message search: taint-check candidates in rank order through the thread index until enough
+        # clean ones are found. Tainted threads never reach the output or Jev.
+        kept = []
+        for thread in ranked:
+            if len(kept) >= limit:
+                break
+            if not taint.check(thread.thread_id):
+                kept.append(thread)
+        ranked = kept
+    stats["threads_tainted"] = len(taint.tainted)
+    stats["threads_tainted_by_messages"] = taint.received
     stats["stage1_matches"] = len(ranked)
     stats["stage1_seconds"] = round(time.monotonic() - started, 3)
     return ranked[:limit], stats
@@ -933,7 +1120,8 @@ def render_text(result):
                  f"{stats['tool_calls_unmapped']} unmapped tool calls skipped unread); ")
     out = [f"T3 thread search: {result['query']!r}",
            f"State: {result['db']} (read-only); {stats['threads_eligible']} threads eligible, "
-           f"privacy denylist applied; {stats.get('matched_messages', 0)} matching messages; {tools}"
+           f"privacy denylist applied, {stats.get('threads_tainted', 0)} tainted threads left out; "
+           f"{stats.get('matched_messages', 0)} matching messages; {tools}"
            f"stage 1 {stats['stage1_seconds']}s, {stats['stage1_matches']} matches",
            format_cost(result["jev"], result.get("jev_skipped"))]
     if result.get("filtered_by_jev"):
@@ -1003,8 +1191,6 @@ def main(argv=None, opener=None):
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
     args = parser.parse_args(argv)
     try:
-        if TOOL_SEARCH_DISABLED and (args.commands or args.outputs):
-            raise SearchError("tool_search_disabled", hint=TOOL_SEARCH_DISABLED)
         if not 1 <= args.batch <= 32 or args.candidates < 1 or args.top < 1:
             raise SearchError("invalid_limits", hint="--batch 1-32; --candidates and --top at least 1.")
         if not (math.isfinite(args.timeout) and args.timeout > 0):

@@ -135,7 +135,9 @@ The lead runs the `implementation` skill:
 ## 8. PR
 
 1. The lead runs the pre-PR gate (see [pr-workflow.md](pr-workflow.md)).
-2. It pushes the milestone branch and opens a PR with the project's template.
+2. It pushes the milestone branch and opens a PR with the project's template,
+   into `dev` when the project has an integration branch, otherwise into the
+   main branch.
 3. It marks the PR ready, and sends the PR review manager the number, scope
    and areas of risk.
 
@@ -150,8 +152,9 @@ The PR review manager:
 3. runs delta reviews after each fix;
 4. keeps CI to the head commit only.
 
-When the review is clean and CI is green on the head commit, it labels the PR
-`ready-for-merge` and hands it to the project manager.
+When the review is clean (and, for a PR into the main branch, CI is green on
+the head commit), it labels the PR `ready-for-merge` and hands it to the
+project manager. PRs into `dev` run no CI.
 
 ## 10. Meta-review and merge
 
@@ -161,7 +164,10 @@ The project manager checks the PR against:
 - the sequence.
 
 It merges with a merge commit, or sends the PR back to the PR review manager
-with a comment.
+with a comment. A merge into `dev` triggers no build. The owner sees the work
+in the next interim dev build, and it reaches the main branch with the
+`dev` → main PR after the owner approves such a build (see
+[pr-workflow.md](pr-workflow.md)).
 
 ## 11. Final report and close
 

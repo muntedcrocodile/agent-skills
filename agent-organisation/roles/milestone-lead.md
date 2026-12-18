@@ -72,8 +72,9 @@ Details are in [references/lifecycle.md](../references/lifecycle.md).
 7. **Open the PR.**
    - Run the pre-PR gate (see [references/pr-workflow.md](../references/pr-workflow.md)).
    - Push your branch.
-   - Open a PR into the project's main branch with the project's PR template,
-     and mark it ready.
+   - Open a PR into the project's integration branch (`dev`, when it has
+     one; otherwise the main branch) with the project's PR template, and mark
+     it ready. Never merge it or push `dev` yourself.
    - Send the PR review manager the PR number, its scope and the areas of
      risk.
 8. **Fix loop.** Findings arrive as PR comments plus a message. Fix each
@@ -118,5 +119,12 @@ description.
   project manager.
 - **Hand off clean branches.** Never hand off a branch with uncommitted or
   unmerged child work. Commit to the branch first.
+- **Mocks.** Throwaway mocks for the user go on the tailnet by link
+  (`mock`, `tailscale-share`), not into the repo or a PR. Make tunable values
+  editable in the mock, with a button that copies the chosen settings for an
+  agent.
+- **Ask the user one question at a time** with the question tool. A message
+  from another thread closes the dialog; if it closes unanswered, ask again
+  in plain text.
 - **Sign GitHub posts.** Every PR, issue and comment carries the
   [`github-footer`](../../github-footer/SKILL.md).

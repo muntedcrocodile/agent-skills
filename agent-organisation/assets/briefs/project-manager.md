@@ -48,7 +48,7 @@ owner-reserved decisions and actual permissions. All holds remain in force.
 
 ## Project
 
-- **Repository:** <owner/repo>, main branch `<main>`, <public|private>.
+- **Repository:** <owner/repo>, main branch `<main>`, integration branch `<dev|none>`, <public|private>.
 - **Project directory:** <path>; T3 project <name or id>.
 - **Org directory:** <org-dir> (create it from the skill's `assets/`).
 - **What it is:** <one paragraph>.

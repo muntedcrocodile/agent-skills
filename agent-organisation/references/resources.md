@@ -95,6 +95,14 @@ Recheck the selection on resume. Keep the existing permission and interaction mo
 - **Never saturate the machine on purpose.** To reproduce a flake that depends
   on load, run at most 2 low-priority (`nice -n 19`) busy loops for a few
   minutes, or pin the test to 1 or 2 CPUs.
+- **Keep agent app runs away from the user's data.** When an agent launches
+  the product (smoke tests, perf probes, screenshots), it points every
+  user-data location at a private scratch directory, for example
+  `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME`.
+  Otherwise its logs, telemetry and recent files land in the user's own.
+- **Lane caps.** When the machine is loaded, the project manager caps the
+  concurrent build lanes per lead and lists the critical-path worktrees in
+  the project's priority file. Leads stay within their cap.
 - **Check free space** before a large build. If space is low, stop and report
   to your manager.
 

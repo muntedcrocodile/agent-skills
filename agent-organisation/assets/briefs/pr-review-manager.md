@@ -44,7 +44,7 @@ owner-reserved decisions and actual permissions. All holds remain in force.
 
 ## Project
 
-- **Repository:** <owner/repo>, main branch `<main>`.
+- **Repository:** <owner/repo>, main branch `<main>`, integration branch `<dev|none>`.
 - **CI:** <workflows, where they run, which checks gate a merge, how to tell a
   docs-only PR>.
 - **Queue file:** <org-dir>/pr-review/queue.md.

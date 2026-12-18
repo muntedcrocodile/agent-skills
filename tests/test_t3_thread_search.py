@@ -538,6 +538,18 @@ TOOL_SECRETS = (SECRETS[0], SECRETS[1], SECRETS[2], "dXNlcjpwYXNzd29yZA", "SENTI
                 "SENTINEL_PEM_BODY", "SENTINEL_ENVPASS", "SENTINEL_DOTENV_OUTPUT", "EdgeOfTheCap")
 
 
+class ToolSearchGuardTests(SearchCase):
+    def test_tool_flags_refuse_to_run_while_disabled(self) -> None:
+        for flag in ("--commands", "--outputs"):
+            fake = FakeJev()
+            code, out, err = self.run_search("curl 127.0.0.1:9100", flag, opener=fake)
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(err)["error"], "tool_search_disabled")
+            self.assertEqual(out, "")
+            self.assertEqual(fake.bodies, [])
+
+
+@unittest.skipIf(search.TOOL_SEARCH_DISABLED, "tool search is disabled pending privacy fixes")
 class ToolSearchTests(SearchCase):
     """--commands and --outputs: T3 tool-call turn items, mapped by their thread id."""
 

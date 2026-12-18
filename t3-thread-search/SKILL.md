@@ -58,6 +58,9 @@ thread matched, not what it decided.
 
 ### Commands and output
 
+> **Temporarily disabled.** `--commands` and `--outputs` refuse to run, with
+> the error `tool_search_disabled`, until fixes from a privacy review land.
+
 `--commands` and `--outputs` are off by default; use either or both. To
 find which thread ran a command:
 

@@ -47,6 +47,9 @@ TOOL_TEXT_CHARS = 100_000  # command or output text kept per tool call before ma
 TOOL_EXCERPT_CHARS = 300   # per snippet
 MAX_TOOL_EXCERPTS = 3      # snippets per thread, printed and sent to Jev
 TOOL_KINDS = ("commands", "outputs")
+# Temporary guard: --commands/--outputs refuse to run until the review's privacy fixes land.
+TOOL_SEARCH_DISABLED = ("--commands and --outputs are disabled until privacy fixes from review land; "
+                        "search titles and messages without them.")
 STOPWORDS = frozenset("""
 a an and are as at be by for from has have how i in is it its of on or that the this to was were what
 when where which who why with about into thread threads find search me my we our you your did do does
@@ -1000,6 +1003,8 @@ def main(argv=None, opener=None):
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
     args = parser.parse_args(argv)
     try:
+        if TOOL_SEARCH_DISABLED and (args.commands or args.outputs):
+            raise SearchError("tool_search_disabled", hint=TOOL_SEARCH_DISABLED)
         if not 1 <= args.batch <= 32 or args.candidates < 1 or args.top < 1:
             raise SearchError("invalid_limits", hint="--batch 1-32; --candidates and --top at least 1.")
         if not (math.isfinite(args.timeout) and args.timeout > 0):

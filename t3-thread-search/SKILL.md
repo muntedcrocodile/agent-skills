@@ -81,9 +81,7 @@ started outside T3 can't be mapped to a thread, so they are never searched.
 
 **Cost and speed.** Tool calls make up most of the state file (several GB
 on a busy machine), so searching them is slower than searching messages.
-Before anything is read, every record of every eligible thread is checked
-for taint (see Privacy). With a filter that leaves less than half the
-records (`--since`, `--project`, `--top-level-only`, `--exclude-archived`),
+With a filter that leaves less than half the records (`--since`, `--project`, `--top-level-only`, `--exclude-archived`),
 the runner reads only those threads' records through T3's thread index.
 Otherwise it scans the whole table in short reads, which takes minutes on
 this machine with a cold disk cache. Narrow with `--since` or `--project`
@@ -157,70 +155,23 @@ billed.
   - `--password` and `--token` flags, `mysql -p<password>`, and
     `curl -u user:pass`;
   - credentials in URLs (the scheme is kept);
-  - bare hex strings of 32 or more characters, other than T3 thread ids.
-    This also blanks full git SHAs.
   - long opaque strings.
 
   The whole text is redacted before an excerpt is cut from it.
 - **Built-in privacy denylist.** The runner always excludes particular
-  threads and projects, matched by id or by workspace path. It also
-  excludes every thread descended from a denied thread:
-  - subagents and delegated children;
-  - forks;
-  - threads a denied thread launched, found by the sender of their first
-    message.
-
-  It also drops every message that a denied thread sent into an allowed
-  thread, delivered as a child notification or completion, or that mentions
-  a denied thread's id. These are all filtered out in SQL before any title or
-  message text is read.
-
-  A thread whose recorded history ever placed it in a denied project is
-  denied too. This covers a `thread.created` or metadata event naming the
-  project, T3's legacy thread table, and a project whose workspace was ever
-  under a denied root. Lineage is worked out from ids, parent links and
-  match flags only. No title or text of a denied thread is loaded.
-
-- **Indirect copies are handled by tainting.** An allowed thread can still
-  hold denied content. Its agent may have read a denied folder, or a store
-  holding copies of every thread, or been sent content by a denied thread.
-  Such a thread is **tainted** and left out of the results entirely: its
-  title, messages and tool calls are never shown or sent to Jev. A thread
-  is tainted when any of its records (tool calls, messages, reasoning)
-  names any of these:
-  - a denied thread or project id, in any form: plain, %-encoded or
-    double-encoded, or just its uuid or hash (such as a `t3_thread_read` of
-    a denied thread);
-  - a denied workspace path, absolute, home-relative (`~/`, `$HOME/`,
-    `Documents/...`), relative to its parent (`Relationship/...`) or in
-    Claude's dashed project-folder form
-    (`-home-user-Documents-Relationship`);
-  - a T3 worktree of a denied project (`worktrees/<Project>-...`), or a
-    denied thread's worktree path;
-  - a store that holds copies of other threads: T3's `statev2.sqlite`,
-    `userdata/logs` and `userdata/attachments`, Claude's `.claude/projects`
-    and history, Codex's `.codex/sessions` and history, or OpenCode's
-    `.local/share/opencode`.
-
-  A thread is also tainted if it received a message from a denied or
-  unknown thread (a sent message, child notification or completion, or any
-  mention of a denied id), or a context transfer from one. The whole thread
-  is tainted, not just the one call. Claude's shell keeps its working
-  directory between calls, so after `cd ~/Documents/Relationship` a plain
-  `cat notes.md` is a copy too. Taint errs towards leaving threads out:
-  any thread that so much as mentions a denied path is left out.
-
-  How taint is checked:
-  - **With `--commands` or `--outputs`,** every eligible thread is checked
-    before anything is read. SQL returns only ids and a match flag for each
-    record. Tainted threads' messages and calls are never read; their titles
-    are listed with the rest but never shown. Matching calls are then read
-    and checked again in SQL.
-  - **Without them,** threads that received denied content are dropped
-    before messages are read. The top candidates are then checked in rank
-    order through T3's thread index until enough clean ones are found.
-    Tainted threads' messages may be read in this mode, but they never
-    reach the output or Jev.
+  threads and every thread they launched, and every thread in particular
+  projects, matched by project id or workspace path. Nothing else is
+  excluded: allowed threads are searched in full, even where their text or
+  commands name a denied thread or folder.
+  - Descendants are found from ids and parent links only: subagents and
+    delegated children, forks, and threads a denied thread launched (the
+    sender of their first message). No title or text of a denied thread is
+    loaded.
+  - A thread whose metadata events ever placed it in a denied project or
+    worktree stays excluded after a move.
+  - Messages a denied thread sent into an allowed thread, or delivered as a
+    child notification, are dropped by sender id.
+  - Tool calls are filtered by thread id, in SQL and again in Python.
 
   Calls whose thread is missing from T3's thread table can't be checked, so
   they are counted ("unmapped tool calls skipped unread") and never read. A
@@ -246,10 +197,10 @@ with `unsupported_state_schema` on an older one.
 
 - By default only messages are searched. Add `--commands` or `--outputs` for
   tool calls; plans and reasoning are never searched.
-- Taint matches text. A thread that reaches a denied folder without ever
-  naming it in one of those forms is not caught. One example is a shell
-  variable built from parts, such as `d=Rel; cd ~/Documents/${d}ationship`.
-  T3 may also shorten very long tool output in its own record, so a match
+- Exclusion is by thread, not by content. An allowed thread that read a
+  denied folder or a store of other threads' transcripts can show what it
+  read.
+- T3 may shorten very long tool output in its own record, so a match
   that would fall in the dropped part isn't found.
 - Words of up to three letters (such as `ci` or `key`) match only as whole
   words. One- and two-letter words are left out of the message prefilter,

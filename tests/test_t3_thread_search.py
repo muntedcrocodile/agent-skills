@@ -31,8 +31,8 @@ DENIED_PROJECT = "mcp:4a3503d9-1374-4469-acf7-58fe502c68a0"
 DENIED_ROOT = "/home/user/Documents/Relationship"
 SENTINELS = ("SENTINEL_DENIED_THREAD", "SENTINEL_DENIED_PROJECT", "SENTINEL_WORKSPACE", "SENTINEL_CHILD",
              "SENTINEL_GRANDCHILD", "SENTINEL_FORK", "SENTINEL_WORKTREE", "SENTINEL_ATTACHMENT", "SENTINEL_CONTEXT",
-             "SENTINEL_SENT", "SENTINEL_NOTIFY", "SENTINEL_COMPLETION", "SENTINEL_MENTION", "SENTINEL_LAUNCHED",
-             "SENTINEL_DELEGATED", "SENTINEL_LATE")
+             "SENTINEL_SENT", "SENTINEL_NOTIFY", "SENTINEL_LAUNCHED", "SENTINEL_DELEGATED", "SENTINEL_LATE",
+             "SENTINEL_MOVED")
 DENIED_DELEGATE = "thread:delegated-task:command%3Amcp%3Aabc%3Adelegate-task%3Aff00"
 EDGE_SECRET = "sk-or-v1-a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"
 SECRETS = ("sk-or-v1-0123456789abcdef0123456789abcdef", "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
@@ -63,8 +63,6 @@ def build_state(path: Path) -> None:
             stream_id TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL);
         CREATE TABLE projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
             worktree_path TEXT);
-        CREATE TABLE orchestration_v2_projection_context_transfers (context_transfer_id TEXT PRIMARY KEY,
-            source_thread_id TEXT NOT NULL, target_thread_id TEXT NOT NULL, payload_json TEXT NOT NULL);
     """)
     projects = [("p-fleet", "Fleet", "/work/Fleet"), ("p-bench", "Workbench", "/work/workbench"),
                 (DENIED_PROJECT, "Relationship", DENIED_ROOT),
@@ -79,8 +77,9 @@ def build_state(path: Path) -> None:
         ("t-deleted", "p-fleet", "3: Deleted cache guard", "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z", None, "2026-10-03T00:00:00Z", thread_payload()),
         ("t-self", "p-fleet", "2: Me, searching cache guard", "2026-12-18T00:00:00Z", "2026-12-18T00:00:00Z", None, None, thread_payload()),
         ("t-secret", "p-fleet", "3: Key rotation", "2026-12-05T00:00:00Z", "2026-12-06T00:00:00Z", None, None, thread_payload()),
-        (DENIED_THREAD, "p-fleet", "SENTINEL_DENIED_THREAD cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None,
-         thread_payload(worktreePath=DENIED_THREAD_WORKTREE)),
+        (DENIED_THREAD, "p-fleet", "SENTINEL_DENIED_THREAD cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None, thread_payload()),
+        # An allowed thread whose brief and commands name the denied thread and folder: still searched.
+        ("t-brief", "p-fleet", "3: Exporter discovery", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None, thread_payload()),
         ("t-denied-project", DENIED_PROJECT, "SENTINEL_DENIED_PROJECT cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None, thread_payload()),
         ("t-workspace", "p-moved", "SENTINEL_WORKSPACE cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None, thread_payload()),
         ("t-child", "p-fleet", "SENTINEL_CHILD cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None,
@@ -96,11 +95,8 @@ def build_state(path: Path) -> None:
         ("t-worktree", "p-fleet", "SENTINEL_WORKTREE cache guard", "2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z", None, None,
          thread_payload(worktreePath=DENIED_ROOT + "/.worktrees/x")),
     ]
-    for thread_id in (*TAINT_FORMS, *RECEIVED, "t-cd"):
-        threads.append((thread_id, "p-fleet", f"SENTINEL_TAINT_TITLE {thread_id} cache guard", "2026-12-10T00:00:00Z",
-                        "2026-12-12T00:00:00Z", None, None, thread_payload()))
     for thread_id, project in (("t-moved", "p-fleet"), ("t-legacy", "p-fleet"), ("t-in-was-rel", "p-was-rel")):
-        threads.append((thread_id, project, f"SENTINEL_MOVED_TITLE {thread_id} cache guard", "2026-12-10T00:00:00Z",
+        threads.append((thread_id, project, f"SENTINEL_MOVED {thread_id} cache guard", "2026-12-10T00:00:00Z",
                         "2026-12-12T00:00:00Z", None, None, thread_payload()))
     con.executemany("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)", threads)
     # Project and thread history: a thread once in the denied project, a legacy (v1) record, a project
@@ -119,8 +115,6 @@ def build_state(path: Path) -> None:
     ]
     con.executemany("INSERT INTO orchestration_events (aggregate_kind, stream_id, event_type, payload_json) VALUES (?,?,?,?)", events)
     con.execute("INSERT INTO projection_threads VALUES (?,?,?,?)", ("t-legacy", DENIED_PROJECT, "legacy", None))
-    con.execute("INSERT INTO orchestration_v2_projection_context_transfers VALUES (?,?,?,?)",
-                ("ct1", DENIED_THREAD, "t-recv-transfer", json.dumps({"summary": "SENTINEL_TRANSFER_PAYLOAD"})))
 
     def message(i, thread, role, text, created="2026-12-11T00:00:00Z", **extra):
         payload = {"role": role, "text": text, "attachments": [], **extra}
@@ -139,21 +133,19 @@ def build_state(path: Path) -> None:
         message(9, "t-guard", "user", "cache guard ok",
                 attachments=[{"type": "file", "name": "SENTINEL_ATTACHMENT cache guard.txt"}],
                 context={"records": [{"label": "SENTINEL_CONTEXT cache guard"}]}),
-        # Messages a denied thread sent or delivered into an allowed thread: the recipient is tainted.
-        message(10, "t-recv-sent", "user", "SENTINEL_SENT: cache guard notes from a private thread", senderThreadId=DENIED_THREAD),
-        message(11, "t-recv-notify", "user", "SENTINEL_NOTIFY: cache guard child finished",
+        # Messages a denied thread sent or delivered into an allowed thread: never read.
+        message(10, "t-mention", "user", "SENTINEL_SENT: cache guard notes from a private thread", senderThreadId=DENIED_THREAD),
+        message(11, "t-mention", "user", "SENTINEL_NOTIFY: cache guard child finished",
                 notification={"source": {"kind": "task", "childThreadId": "t-child"}}),
-        message(12, "t-recv-completion", "user", "SENTINEL_COMPLETION: cache guard result",
-                delegatedCompletion={"taskIds": ["node:delegated-task:command%3Amcp%3Aabc%3Adelegate-task%3Aff00"]}),
-        message(13, "t-recv-mention", "assistant", f"SENTINEL_MENTION: cache guard, see {DENIED_THREAD}"),
+        message(12, "t-brief", "user", f"Brief: exporter on 9100. Never read {DENIED_THREAD} or {DENIED_ROOT}."),
         # A thread the denied thread launched: T3 records no lineage, only the first message's sender.
         message(14, "t-launched", "user", "SENTINEL_LAUNCHED brief: cache guard", "2026-12-10T00:00:01Z", senderThreadId=DENIED_THREAD),
         message(15, "t-launched", "assistant", "SENTINEL_LAUNCHED reply: cache guard"),
         message(16, "t-edge", "assistant", "edge cache guard " + "x " * 196 + EDGE_SECRET + " tail"),
     ]
-    # Every tainted or moved thread also has an innocent-looking message and a matching tool call.
-    for i, thread_id in enumerate((*TAINT_FORMS, *RECEIVED, "t-cd", "t-moved", "t-legacy", "t-in-was-rel"), start=100):
-        messages.append(message(i, thread_id, "assistant", f"SENTINEL_TAINT_MSG {thread_id}: CI cache guard 9100 notes"))
+    # Every moved thread also has an innocent-looking message and a matching tool call.
+    for i, thread_id in enumerate(MOVED, start=100):
+        messages.append(message(i, thread_id, "assistant", f"SENTINEL_MOVED_MSG {thread_id}: CI cache guard 9100 notes"))
     for i, (thread, sentinel) in enumerate([(DENIED_THREAD, "SENTINEL_DENIED_THREAD"), ("t-denied-project", "SENTINEL_DENIED_PROJECT"),
                                             ("t-workspace", "SENTINEL_WORKSPACE"), ("t-child", "SENTINEL_CHILD"),
                                             ("t-grandchild", "SENTINEL_GRANDCHILD"), ("t-fork", "SENTINEL_FORK"),
@@ -178,28 +170,7 @@ DEMO_COMMAND = "timeout 3 curl -s 127.0.0.1:9100/metrics | head -c 300"
 BIG_OUTPUT_SECRET = "sk-or-v1-EdgeOfTheCapSecret0123456789abcdef"
 
 
-# Allowed threads that a single call taints: the call names a denied id, path or copy store. Each
-# thread also has a sibling call with innocent text, which must disappear with it.
-TAINT_FORMS = {
-    "t-form-mention": ("dynamic_tool", {"threadId": "run:thread:mcp%253Aea26832f-807a-4db4-8a8b-b58dc0e55e8f"}),
-    "t-form-project": ("dynamic_tool", {"projectId": "4a3503d9-1374-4469-acf7-58fe502c68a0"}),
-    "t-form-child-read": ("dynamic_tool", {"threadId": "t-child"}),
-    "t-form-abs": ("command_execution", "cat " + DENIED_ROOT + "/notes.md"),
-    "t-form-home": ("command_execution", "cat ~/Documents/Relationship/notes.md"),
-    "t-form-relative": ("command_execution", "cd ~/Documents && cat Relationship/notes.md"),
-    "t-form-dashed": ("command_execution", "ls ~/.claude/projects/-home-user-Documents-Relationship"),
-    "t-form-t3-worktree": ("command_execution", "ls ~/.t3/home/worktrees/Relationship-main-abc123"),
-    "t-form-sub-worktree": ("command_execution", "ls " + DENIED_ROOT + "/.worktrees/x/a"),
-    "t-form-thread-worktree": ("command_execution", "cat " + "/work/wt/private-wt-zz" + "/plan.md"),
-    "t-form-attachments": ("dynamic_tool", {"file_path": "/home/u/.t3/x/userdata/attachments/a.png"}),
-    "t-form-codex": ("command_execution", "rg x ~/.codex/sessions/2026/12/18"),
-    "t-form-claude": ("command_execution", "rg x ~/.claude/projects/-work-Fleet/s.jsonl"),
-    "t-form-state": ("command_execution", "sqlite3 ~/.t3/home/userdata/statev2.sqlite .tables"),
-    "t-form-logs": ("command_execution", "tail ~/.t3/home/userdata/logs/server.log"),
-    "t-form-opencode": ("command_execution", "ls ~/.local/share/opencode/storage"),
-}
-RECEIVED = ("t-recv-sent", "t-recv-notify", "t-recv-completion", "t-recv-mention", "t-recv-transfer")
-DENIED_THREAD_WORKTREE = "/work/wt/private-wt-zz"
+MOVED = ("t-moved", "t-legacy", "t-in-was-rel")
 
 
 def tool_items():
@@ -232,17 +203,16 @@ def tool_items():
         tool_item(26, "t-launched", command="SENTINEL_TOOL_LAUNCHED curl 127.0.0.1:9100"),
         tool_item(27, DENIED_DELEGATE, command="SENTINEL_TOOL_DELEGATED curl 127.0.0.1:9100"),
         tool_item(28, "t-worktree", command="SENTINEL_TOOL_WORKTREE curl 127.0.0.1:9100"),
-        # Split path: `cd` into a denied folder, then an innocent-looking call (Claude's shell keeps the cwd).
-        tool_item(30, "t-cd", command="cd ~/Documents/Relationship", output=""),
-        tool_item(31, "t-cd", command="cat notes.md | rg 9100", output="SENTINEL_SPLIT 9100"),
+        # An allowed thread that names the denied folder and runs the demo command: still found.
+        tool_item(30, "t-brief", command="ls ~/Documents/Relationship # skip it", output=""),
+        tool_item(31, "t-brief", command="timeout 3 curl -s 127.0.0.1:9100/metrics", output="node_load1 0.5"),
         # Unmappable: its thread isn't in T3's thread table.
         tool_item(40, "t-ghost", command="SENTINEL_TOOL_ORPHAN curl 127.0.0.1:9100"),
     ]
-    for i, (thread_id, (kind, command)) in enumerate(TAINT_FORMS.items(), start=100):
-        items.append(tool_item(i, thread_id, kind, command=command, output="SENTINEL_FORM_CALL 9100", toolName="Read"))
-        items.append(tool_item(i + 100, thread_id, command="rg 9100 notes.md", output=f"SENTINEL_SIBLING {thread_id} 9100"))
-    for i, thread_id in enumerate((*RECEIVED, "t-moved", "t-legacy", "t-in-was-rel"), start=300):
-        items.append(tool_item(i, thread_id, command=f"curl 127.0.0.1:9100 # SENTINEL_SIBLING {thread_id}"))
+    # Ordinary calls in allowed threads, so the unfiltered search scans the whole table.
+    items += [tool_item(i, "t-guard", command="ls", output="ok") for i in range(50, 58)]
+    for i, thread_id in enumerate(MOVED, start=300):
+        items.append(tool_item(i, thread_id, command=f"curl 127.0.0.1:9100 # SENTINEL_TOOL_MOVED {thread_id}"))
     return items
 
 
@@ -581,11 +551,9 @@ class ReviewFixTests(SearchCase):
 DENIED_SENTINELS = (*SENTINELS, "SENTINEL_TOOL_DENIED", "SENTINEL_TOOL_PROJECT", "SENTINEL_TOOL_WORKSPACE",
                     "SENTINEL_TOOL_CHILD", "SENTINEL_TOOL_GRANDCHILD", "SENTINEL_TOOL_FORK", "SENTINEL_TOOL_LAUNCHED",
                     "SENTINEL_TOOL_DELEGATED", "SENTINEL_TOOL_WORKTREE", "SENTINEL_TOOL_ORPHAN",
-                    "SENTINEL_DENIED_EVENT_TITLE", "SENTINEL_TRANSFER_PAYLOAD", "SENTINEL_MOVED_TITLE")
-TAINT_SENTINELS = ("SENTINEL_TAINT_TITLE", "SENTINEL_TAINT_MSG", "SENTINEL_FORM_CALL", "SENTINEL_SIBLING",
-                   "SENTINEL_SPLIT", "SENTINEL_SENT", "SENTINEL_NOTIFY", "SENTINEL_COMPLETION", "SENTINEL_MENTION",
-                   "SENTINEL_TRANSCRIPT")
-EXCLUDED_THREADS = (*TAINT_FORMS, *RECEIVED, "t-cd", "t-moved", "t-legacy", "t-in-was-rel")
+                    "SENTINEL_DENIED_EVENT_TITLE", "SENTINEL_TRANSCRIPT")
+EXCLUDED_THREADS = ("t-denied-project", "t-workspace", "t-child", "t-grandchild", "t-fork", "t-launched",
+                    "t-worktree", *MOVED)
 TOOL_SECRETS = (SECRETS[0], SECRETS[1], SECRETS[2], "dXNlcjpwYXNzd29yZA", "SENTINEL_BASIC", "SENTINEL_FLAG",
                 "SENTINEL_PEM_BODY", "SENTINEL_ENVPASS", "SENTINEL_DOTENV_OUTPUT", "EdgeOfTheCap")
 MODES = ((), ("--commands",), ("--outputs",), ("--commands", "--outputs"))
@@ -672,43 +640,40 @@ class ToolSearchTests(SearchCase):
                     self.assertEqual(code, 0, err)
                     texts.append(out + err)
         self.assertTrue(fake.bodies)
-        self.assert_absent((*DENIED_SENTINELS, *TAINT_SENTINELS, *EXCLUDED_THREADS, "ea26832f", "Relationship",
-                            "SENTINEL_IMAGE_DATA"), *texts, *fake.bodies)
+        # DENIED_THREAD's id itself may appear: t-brief's brief names it, and t-brief is allowed.
+        self.assert_absent((*DENIED_SENTINELS, *EXCLUDED_THREADS, DENIED_DELEGATE, "SENTINEL_IMAGE_DATA"),
+                           *texts, *fake.bodies)
+        for text in texts:
+            if text.lstrip().startswith("{") and '"results"' in text:
+                self.assertNotIn(DENIED_THREAD, [r["thread_id"] for r in json.loads(text)["results"]])
         found, _ = self.ids("9100", "--commands", "--outputs")
         self.assertIn("t-guard", found)  # allowed threads still match
 
-    def test_denied_and_tainted_content_is_never_read_by_tool_search(self) -> None:
-        """MMA lineage rule: lineage and taint come back as ids and flags only; a tainted thread's
-        messages and calls are never fetched. Checked on every row any cursor returns."""
+    def test_denied_content_is_never_read_by_tool_search(self) -> None:
+        """MMA lineage rule: lineage comes back as ids, parent links and metadata fields only, and no
+        denied thread's title, message or call is fetched. Checked on every row any cursor returns."""
         for mode in MODES[1:]:
             for extra in (["--no-jev"], ["--project", "Fleet", "--no-jev"], ["--dry-run"]):
                 code, out, fetched = self.recorded("curl 127.0.0.1:9100 cache guard SENTINEL", *mode, *extra)
                 self.assertEqual(code, 0, out)
-                # Tainted threads are allowed threads: their titles are listed with the rest (never shown),
-                # but none of their messages or calls is read.
-                self.assert_absent((*DENIED_SENTINELS, *[t for t in TAINT_SENTINELS if t != "SENTINEL_TAINT_TITLE"]),
-                                   fetched)
+                self.assert_absent(DENIED_SENTINELS, fetched)
                 self.assertIn("ci_cache_guard", fetched)  # allowed messages were read
+                self.assertIn("node_load1", fetched)      # allowed calls were read
 
     def test_denied_content_is_never_read_by_message_search(self) -> None:
         code, out, fetched = self.recorded("curl 127.0.0.1:9100 cache guard SENTINEL", "--no-jev", "--top", "60")
         self.assertEqual(code, 0, out)
         self.assert_absent(DENIED_SENTINELS, fetched)
-        self.assert_absent((*DENIED_SENTINELS, *TAINT_SENTINELS, *EXCLUDED_THREADS), out)
+        self.assert_absent((*DENIED_SENTINELS, *EXCLUDED_THREADS), out)
 
-    def test_each_taint_path_excludes_its_whole_thread(self) -> None:
-        for mode in MODES:
-            found, result = self.ids("cache guard 9100 SENTINEL", *mode)
-            for thread_id in EXCLUDED_THREADS:
-                self.assertNotIn(thread_id, found, (thread_id, mode))
-            self.assertGreaterEqual(result["stats"]["threads_tainted_by_messages"], len(RECEIVED))
-
-    def test_split_path_cd_then_plain_call_is_excluded(self) -> None:
-        for mode in MODES:
-            found, _ = self.ids("notes.md 9100 SENTINEL_SPLIT", *mode)
-            self.assertNotIn("t-cd", found)
-        _, _, fetched = self.recorded("notes.md 9100", "--commands", "--outputs", "--no-jev")
-        self.assertNotIn("SENTINEL_SPLIT", fetched)
+    def test_allowed_thread_naming_the_denied_thread_or_folder_is_still_searched(self) -> None:
+        """Exclusion is by thread id only: a brief or command that names a denied id or path doesn't
+        hide the thread that holds it."""
+        for mode in (("--commands",), ("--commands", "--outputs")):
+            found, _ = self.ids("curl 127.0.0.1:9100", *mode)
+            self.assertIn("t-brief", found, mode)
+        found, _ = self.ids("exporter 9100")
+        self.assertIn("t-brief", found)
 
     def test_threads_once_in_the_denied_project_are_denied(self) -> None:
         con = search.connect(self.db)
@@ -716,20 +681,14 @@ class ToolSearchTests(SearchCase):
             deny = search.denied_ids(con)
         finally:
             con.close()
-        self.assertTrue({"t-moved", "t-legacy", "t-in-was-rel"} <= deny.threads)
+        self.assertTrue(set(MOVED) <= deny.threads)
         self.assertIn("p-was-rel", deny.projects)
         self.assertNotIn("t-guard", deny.threads)       # a content event naming the project is not a move
+        self.assertNotIn("t-brief", deny.threads)
         self.assertNotIn("p-fleet", deny.projects)
-
-    def test_denied_thread_worktree_is_a_denied_path(self) -> None:
-        con = search.connect(self.db)
-        try:
-            deny = search.denied_ids(con)
-        finally:
-            con.close()
-        self.assertIn(DENIED_THREAD_WORKTREE, deny.workspaces)
-        found, _ = self.ids("notes.md 9100 SENTINEL_SIBLING", "--commands", "--outputs")
-        self.assertNotIn("t-form-thread-worktree", found)
+        for mode in MODES:
+            found, _ = self.ids("cache guard 9100", *mode)
+            self.assertFalse(set(MOVED) & set(found), mode)
 
     def test_python_side_check_drops_denied_threads_if_sql_misses_them(self) -> None:
         con = search.connect(self.db)
@@ -738,38 +697,13 @@ class ToolSearchTests(SearchCase):
             threads = search.load_threads(con, deny)
             denied = search.Thread(DENIED_THREAD, "p-fleet", "Fleet", "/work/Fleet", "x", "", "", False)
             threads[DENIED_THREAD] = denied
-            deny.threads = HiddenSet(deny.threads)
-            terms = search.parse_terms("curl 127.0.0.1:9100")
-            taint = search.Taint(con, deny)
-            candidates = search.tool_status_pass(taint, threads, terms, {})
-            self.assertIn(DENIED_THREAD, {t for _, t in candidates})  # SQL let it through
-            search.fetch_tool_matches(taint, threads, candidates, terms, {"commands"}, {})
+            deny.threads = HiddenSet(deny.threads)  # SQL now lets the denied thread's calls through
+            search.scan_tools(con, threads, search.parse_terms("curl 127.0.0.1:9100"), deny, {"commands"}, {})
         finally:
             con.close()
         self.assertEqual(denied.matched_tools, 0)
         self.assertEqual(denied.tool_excerpts, [])
         self.assertGreater(threads["t-guard"].matched_tools, 0)
-
-    def test_fetch_sql_rechecks_denied_calls_if_taint_misses_them(self) -> None:
-        fetched = []
-        con = RowRecorder(search.connect(self.db), fetched)
-        try:
-            deny = search.denied_ids(con)
-            threads = search.load_threads(con, deny)
-            terms = search.parse_terms("9100")
-            taint = search.Taint(con, deny)
-            search.tool_status_pass(taint, threads, terms, {})
-            taint.tainted.clear()  # simulate a broken taint pass: every call becomes a candidate
-            del fetched[:]
-            candidates = [(r[0], r[1]) for r in con.execute(
-                "SELECT rowid, thread_id FROM orchestration_v2_projection_turn_items WHERE thread_id IN (%s)"
-                % ",".join("?" * len(TAINT_FORMS)), list(TAINT_FORMS))]
-            del fetched[:]
-            search.fetch_tool_matches(taint, threads, candidates, terms, {"commands", "outputs"}, {})
-        finally:
-            con.close()
-        self.assertNotIn("SENTINEL_FORM_CALL", json.dumps(fetched))
-        self.assertIn("SENTINEL_SIBLING", json.dumps(fetched))  # only the taint layer was switched off
 
     def test_unmappable_tool_calls_are_only_counted(self) -> None:
         _, result = self.ids("curl 127.0.0.1:9100", "--commands")
@@ -781,7 +715,7 @@ class ToolSearchTests(SearchCase):
         _, narrow = self.ids("9100 SENTINEL", "--commands", "--outputs", "--project", "workbench")
         self.assertEqual(narrow["stats"]["tool_scan"], "per-thread")
         found, narrow_fleet = self.ids("9100 SENTINEL", "--commands", "--outputs", "--since", "2026-12-12")
-        self.assert_absent((*DENIED_SENTINELS, *TAINT_SENTINELS, *EXCLUDED_THREADS),
+        self.assert_absent((*DENIED_SENTINELS, *EXCLUDED_THREADS),
                            json.dumps(full), json.dumps(narrow), json.dumps(narrow_fleet))
 
     def test_deeply_nested_payload_is_skipped_not_fatal(self) -> None:
@@ -917,7 +851,6 @@ class RedactionTests(unittest.TestCase):
 
     def test_review_redaction_gaps_are_closed(self) -> None:
         cases = {
-            "secret 0123456789abcdef0123456789abcdef in a log": "0123456789abcdef0123456789abcdef",
             "api_key=0123456789abcdef0123": "0123456789abcdef0123",
             '{"key": "abc123def456ghi789"}': "abc123def456ghi789",
             "deploy_key: 9f8e7d6c5b4a39281706": "9f8e7d6c5b4a39281706",
@@ -935,7 +868,8 @@ class RedactionTests(unittest.TestCase):
         self.assertEqual(search.redact("https://user:pw@example.test/x"), "https://[redacted]@example.test/x")
         for kept in ("sort -u file | uniq", "git log -u", "basic setup done", "basic configuration",
                      "mcp:launch:90e3795c07d5c50725f14eb005f0a134e7c41e4f0fedac47d09c543c3dc248a0",
-                     "mkdir -p build", "bypass: true"):
+                     "mkdir -p build", "bypass: true",
+                     "commit 2f1c0e9a7b3d4e5f60718293a4b5c6d7e8f90a1b merged"):  # a full git SHA
             self.assertEqual(search.redact(kept), kept)
         self.assertEqual(search.redact("curl -u admin:hunter2 x"), "curl -u [redacted] x")
 

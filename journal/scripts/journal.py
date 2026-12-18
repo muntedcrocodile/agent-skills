@@ -6,6 +6,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
+import functools
 import getpass
 import http.client
 import json
@@ -16,9 +17,8 @@ import socket
 import stat
 import subprocess
 import sys
-import urllib.error
-from urllib.parse import quote
-import urllib.request
+import time
+from urllib.parse import quote, urlsplit
 import uuid
 
 STATUSES = ("TODO", "DOING", "DONE", "IGNORED", "REOCCURED")
@@ -27,14 +27,30 @@ COLLAPSED = ("DONE", "IGNORED")
 # The skill's own .env, beside SKILL.md. resolve() follows the symlinks that
 # Claude Code, Codex and OpenCode use, so every harness finds the same file.
 SKILL_ENV = Path(__file__).resolve().parent.parent / ".env"
+CLIENT_SETTINGS = ("JOURNAL_URL", "JOURNAL_TOKEN", "JOURNAL_HOST")
 MAX_ENV = 64 * 1024
 MAX_RESPONSE = 64 * 1024 * 1024
 MAX_PROJECT_ID = 1024
+# Field limits the service enforces. Keys have none: they are slugged and cut to 64 characters.
+LIMITS = {"key": 65536, "title": 1000, "detail": 65536, "where": 4096, "note": 65536, "display_name": 200,
+          "request_id": 64, "tag": 100}
+MAX_TAGS = 50
+TRUNCATED = " …[truncated]"
 # Harness variables that identify an agent, thread or session. Anything whose
 # name suggests a credential is never captured, even if it matches below.
 SECRET_MARKERS = ("TOKEN", "KEY", "SECRET", "PASS", "AUTH", "COOKIE")
-KNOWN_ID_ENV = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "T3CODE_THREAD_ID")
+KNOWN_ID_ENV = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "T3CODE_THREAD_ID")
 ID_VALUE = re.compile(r"[\w.:@/+-]{1,200}")
+# Forges whose owner and repository names are case-insensitive.
+CASELESS_FORGES = ("github.com", "gitlab.com", "codeberg.org")
+DEFAULT_PORTS = {"http": "80", "https": "443", "ssh": "22", "git+ssh": "22", "ssh+git": "22", "git": "9418"}
+# Every response from the journal service carries this header.
+SERVICE_HEADER = "X-Agent-Journal"
+# The service's own errors that mean "this change can never apply"; anything else is not dropped.
+REJECT_CODES = ("missing_field", "invalid_field", "field_too_long", "invalid_status", "not_found", "invalid_json",
+                "invalid_project", "invalid_entry", "too_large")
+DOWN_SECONDS = 60
+MAX_ATTEMPTS = 3
 
 
 class ConfigError(Exception):
@@ -42,19 +58,27 @@ class ConfigError(Exception):
 
 
 class Unavailable(Exception):
-    """The service could not be reached or failed on its side (5xx); writes may be queued."""
+    """The service could not be reached or failed on its side; writes may be queued."""
+
+
+class ServerError(Unavailable):
+    """The service answered 5xx."""
 
 
 class AuthError(Exception):
     """The service rejected the token (401/403); never queued."""
 
 
-class RequestError(Exception):
-    """The service refused the request (other 4xx), with its message."""
+class ServiceMismatch(Exception):
+    """JOURNAL_URL answered, but not like the journal service; never queued or dropped."""
 
-    def __init__(self, message: str, status: int) -> None:
+
+class RequestError(Exception):
+    """The service refused this change for good (its own validation or not-found error)."""
+
+    def __init__(self, message: str, status: int, code: str = "") -> None:
         super().__init__(message)
-        self.status = status
+        self.status, self.code = status, code
 
 
 def now() -> str:
@@ -123,7 +147,7 @@ def setting(name: str, names: tuple[str, ...]) -> str | None:
 
 def load_config() -> tuple[str, str]:
     names = ("JOURNAL_URL", "JOURNAL_TOKEN")
-    url, token = (setting(name, names) for name in names)
+    url, token = (setting(name, CLIENT_SETTINGS) for name in names)
     if not url or not token:
         missing = " and ".join(n for n, v in zip(names, (url, token)) if not v)
         raise ConfigError(f"The journal service is not configured: set {missing} in the environment or in "
@@ -137,8 +161,25 @@ def load_config() -> tuple[str, str]:
 
 # --- Project identity --------------------------------------------------------
 
+@functools.lru_cache(maxsize=None)
+def tailscale_name() -> str | None:
+    """This machine's Tailscale node name (first DNS label), which is unique on the tailnet."""
+    try:
+        result = subprocess.run(["tailscale", "status", "--self", "--json"], capture_output=True, text=True,
+                                timeout=3, check=True)
+        name = json.loads(result.stdout)["Self"]["DNSName"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+    return name.split(".")[0] or None if isinstance(name, str) else None
+
+
 def hostname() -> str:
-    return socket.gethostname() or "localhost"
+    """JOURNAL_HOST, else the Tailscale node name, else the OS hostname; lowercase."""
+    name = setting("JOURNAL_HOST", CLIENT_SETTINGS) or tailscale_name() or socket.gethostname() or "localhost"
+    name = name.strip().lower()
+    if not name or not re.fullmatch(r"[a-z0-9._-]+", name):
+        raise ConfigError("JOURNAL_HOST must be a plain host name (letters, digits, '.', '_' or '-').")
+    return name
 
 
 def local_id(path: Path, host: str | None = None) -> str:
@@ -146,21 +187,28 @@ def local_id(path: Path, host: str | None = None) -> str:
 
 
 def normalise_remote(url: str, base: Path | None = None, host: str | None = None) -> str | None:
-    """Map a Git remote URL to host/owner/repo; local path remotes map to local/<host>/<path>."""
+    """Map a Git remote URL to host[:port]/owner/repo; local path remotes map to local/<host>/<path>."""
     url = url.strip()
     if not url:
         return None
     scheme = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*)://(.*)$", url)
     scp = re.match(r"^(?:[^@/]+@)?([^:/]+):(.*)$", url)
     if scheme and scheme.group(1).lower() != "file":
-        authority, _, path = scheme.group(2).partition("/")
+        name = scheme.group(1).lower()
+        authority, _, path = re.split(r"[?#]", scheme.group(2), maxsplit=1)[0].partition("/")
         authority = authority.rpartition("@")[2]
         if authority.startswith("["):
-            server = authority[1:].partition("]")[0]
+            server, _, rest = authority[1:].partition("]")
+            server, port = f"[{server}]", rest[1:] if rest.startswith(":") else ""
         else:
-            server = authority.partition(":")[0]
+            server, _, port = authority.partition(":")
+        server = server.lower()
+        bare = server
+        if port and port != DEFAULT_PORTS.get(name):
+            server = f"{server}:{port}"
     elif scp and not scheme:
-        server, path = scp.group(1), scp.group(2)
+        server = bare = scp.group(1).lower()
+        path = re.split(r"[?#]", scp.group(2), maxsplit=1)[0]
     else:
         raw = re.sub(r"^file://[^/]*", "", url) if scheme else url
         location = Path(raw)
@@ -170,7 +218,7 @@ def normalise_remote(url: str, base: Path | None = None, host: str | None = None
         text = re.sub(r"\.git/*$", "", location.as_posix().rstrip("/")) or "/"
         return local_id(Path(text), host)
     segments = [segment for segment in path.split("/") if segment and segment != "."]
-    if not server or not segments or ".." in segments:
+    if not bare or not segments or ".." in segments:
         return None
     last = re.sub(r"\.git$", "", segments[-1])
     if last:
@@ -179,7 +227,8 @@ def normalise_remote(url: str, base: Path | None = None, host: str | None = None
         segments.pop()
     if not segments:
         return None
-    return "/".join([server.lower(), *segments])
+    project = "/".join([server, *segments])
+    return project.lower() if bare in CASELESS_FORGES else project
 
 
 def project_identity(start: Path) -> tuple[str, str]:
@@ -187,15 +236,14 @@ def project_identity(start: Path) -> tuple[str, str]:
     start = start.resolve()
     if start.is_file():
         start = start.parent
-    host = hostname()
     top = git(start, "rev-parse", "--show-toplevel")
     if top is None:
-        return local_id(start, host), start.name or host
+        return local_id(start), start.name or hostname()
     remotes = (git(start, "remote") or "").split()
     if remotes:
         name = "origin" if "origin" in remotes else sorted(remotes)[0]
         url = git(start, "remote", "get-url", name)
-        project = normalise_remote(url, Path(top), host) if url else None
+        project = normalise_remote(url, Path(top)) if url else None
         if project:
             return project, project.rsplit("/", 1)[-1]
     # The common dir is shared by every linked worktree, so they all map to the main one.
@@ -205,7 +253,7 @@ def project_identity(start: Path) -> tuple[str, str]:
         common_path = (start / common).resolve()
         main = common_path.parent if common_path.name == ".git" else common_path
     main = main.resolve()
-    return local_id(main, host), main.name or host
+    return local_id(main), main.name or hostname()
 
 
 def validate_project_id(project: str) -> str:
@@ -245,12 +293,31 @@ def harness_ids(environ: dict[str, str] | None = None) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+def parent_command() -> str | None:
+    """Name of the program that ran this script (the agent harness or its shell)."""
+    parent = os.getppid()
+    try:
+        return Path(f"/proc/{parent}/comm").read_text().strip() or None
+    except OSError:
+        pass
+    try:
+        result = subprocess.run(["ps", "-o", "comm=", "-p", str(parent)], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def user_name() -> str | None:
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        return None
+
+
 def capture_origin(where: Path, by: str | None = None) -> dict:
     origin: dict = {"host": hostname()}
-    try:
-        origin["user"] = getpass.getuser()
-    except (KeyError, OSError):
-        pass
+    if user_name():
+        origin["user"] = user_name()
     try:
         origin["cwd"] = os.getcwd()
     except OSError:
@@ -267,6 +334,9 @@ def capture_origin(where: Path, by: str | None = None) -> dict:
     label = (by or os.environ.get("JOURNAL_BY") or "").strip()
     if label:
         origin["by"] = label[:200]
+    parent = parent_command()
+    if parent:
+        origin["parent"] = parent[:200]
     ids = harness_ids()
     if ids:
         origin["env"] = ids
@@ -275,49 +345,68 @@ def capture_origin(where: Path, by: str | None = None) -> dict:
 
 # --- HTTP client -------------------------------------------------------------
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+class _ConnectTimeout:
+    """Use a short timeout to connect and the longer one to wait for the answer."""
+    connect_timeout = 3.0
+
+    def connect(self) -> None:
+        answer, self.timeout = self.timeout, self.connect_timeout
+        try:
+            super().connect()
+        finally:
+            self.timeout = answer
+        self.sock.settimeout(answer)
+
+
+class _HTTP(_ConnectTimeout, http.client.HTTPConnection):
+    pass
+
+
+class _HTTPS(_ConnectTimeout, http.client.HTTPSConnection):
+    pass
 
 
 class Client:
-    def __init__(self, base: str, token: str, timeout: float | None = None) -> None:
+    def __init__(self, base: str, token: str, timeout: float | None = None, connect_timeout: float | None = None) -> None:
         self.base = base.rstrip("/")
+        parts = urlsplit(self.base)
+        self.secure, self.host, self.port, self.prefix = parts.scheme == "https", parts.hostname, parts.port, parts.path
         self.token = token
         self.timeout = timeout or float(os.environ.get("JOURNAL_TIMEOUT") or 10)
-        self.opener = urllib.request.build_opener(NoRedirect())
+        self.connect_timeout = connect_timeout or float(os.environ.get("JOURNAL_CONNECT_TIMEOUT") or 3)
 
     def request(self, method: str, path: str, body: dict | None = None) -> dict:
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        connection = (_HTTPS if self.secure else _HTTP)(self.host, self.port, timeout=self.timeout)
+        connection.connect_timeout = min(self.connect_timeout, self.timeout)
         try:
-            with self.opener.open(request, timeout=self.timeout) as response:
-                raw = response.read(MAX_RESPONSE + 1)
-        except urllib.error.HTTPError as error:
-            try:
-                detail = json.loads(error.read(65536) or b"{}")
-            except (ValueError, OSError):
-                detail = {}
-            message = detail.get("message") if isinstance(detail, dict) else None
-            if error.code in (401, 403):
-                raise AuthError(f"The journal service rejected the token (HTTP {error.code}); check JOURNAL_TOKEN.") from None
-            if error.code >= 500:
-                raise Unavailable(f"HTTP {error.code}") from None
-            raise RequestError(message or f"The journal service refused the request (HTTP {error.code}).", error.code) from None
-        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-            reason = getattr(error, "reason", error)
-            raise Unavailable(str(reason) or type(error).__name__) from None
-        if len(raw) > MAX_RESPONSE:
-            raise Unavailable("response too large")
+            connection.request(method, self.prefix + path, body=data, headers=headers)
+            response = connection.getresponse()
+            raw = response.read(MAX_RESPONSE + 1)
+            code, reason, ours = response.status, response.reason, response.getheader(SERVICE_HEADER) == "1"
+        except (OSError, http.client.HTTPException) as error:
+            raise Unavailable(str(error) or type(error).__name__) from None
+        finally:
+            connection.close()
+        if code in (401, 403):
+            raise AuthError(f"The journal service rejected the token (HTTP {code}); check JOURNAL_TOKEN.")
+        if code >= 500:
+            raise ServerError(f"HTTP {code}")
         try:
-            value = json.loads(raw)
+            value = json.loads(raw) if ours and len(raw) <= MAX_RESPONSE else None
         except ValueError:
-            raise Unavailable("invalid response") from None
+            value = None
         if not isinstance(value, dict):
-            raise Unavailable("invalid response")
+            raise ServiceMismatch(f"{self.base} did not answer like the journal service (HTTP {code} {reason}); "
+                                  "check JOURNAL_URL. Queued changes were kept.")
+        if code >= 300:
+            if value.get("error") in REJECT_CODES:
+                raise RequestError(value.get("message") or f"HTTP {code}", code, value["error"])
+            raise ServiceMismatch(f"The journal service at {self.base} refused the request (HTTP {code}: "
+                                  f"{value.get('message', reason)}); check JOURNAL_URL. Queued changes were kept.")
         return value
 
     def project(self, project: str, action: str) -> str:
@@ -331,6 +420,8 @@ def send(client: Client, item: dict) -> dict:
 
 
 # --- Offline queue -----------------------------------------------------------
+# queue.lock guards the queue files and is never held during network I/O.
+# flush.lock lets one process at a time drain the queue; others skip the flush.
 
 def state_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
@@ -344,46 +435,37 @@ def _private_open(path: Path, flags: int) -> int:
 
 
 @contextmanager
-def queue_lock():
+def locked(name: str = "queue.lock", blocking: bool = True):
+    """Yield (state directory, whether the lock was acquired)."""
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(directory, 0o700)
-    descriptor = _private_open(directory / "queue.lock", os.O_RDWR | os.O_CREAT)
+    descriptor = _private_open(directory / name, os.O_RDWR | os.O_CREAT)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield directory
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            acquired = True
+        except BlockingIOError:
+            acquired = False
+        yield directory, acquired
     finally:
         os.close(descriptor)
 
 
-def read_queue(directory: Path) -> list[dict]:
-    path = directory / "queue.jsonl"
+def _read_lines(path: Path) -> list[str]:
     try:
         descriptor = _private_open(path, os.O_RDONLY)
     except FileNotFoundError:
         return []
     with os.fdopen(descriptor, "r", encoding="utf-8") as source:
-        lines = source.read().splitlines()
-    items = []
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            item = json.loads(line)
-            if not isinstance(item, dict) or item.get("action") not in ("add", "set"):
-                raise ValueError
-            items.append(item)
-        except ValueError:
-            reject(directory, {"raw": line}, "unreadable queue line")
-    return items
+        return [line for line in source.read().splitlines() if line.strip()]
 
 
-def write_queue(directory: Path, items: list[dict]) -> None:
-    path = directory / "queue.jsonl"
+def _write_lines(path: Path, items: list[dict]) -> None:
     if not items:
         path.unlink(missing_ok=True)
         return
-    temporary = directory / "queue.jsonl.tmp"
+    temporary = path.with_name(path.name + ".tmp")
     descriptor = _private_open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     with os.fdopen(descriptor, "w", encoding="utf-8") as target:
         target.write("".join(json.dumps(item) + "\n" for item in items))
@@ -400,31 +482,112 @@ def _append(path: Path, item: dict) -> None:
         os.fsync(target.fileno())
 
 
+def read_queue(directory: Path) -> list[dict]:
+    """Call with queue.lock held. Unreadable lines move to rejected.jsonl and leave the queue."""
+    items, broken = [], False
+    for line in _read_lines(directory / "queue.jsonl"):
+        try:
+            item = json.loads(line)
+            if (not isinstance(item, dict) or item.get("action") not in ("add", "set")
+                    or not isinstance(item.get("payload"), dict) or not isinstance(item.get("project_id"), str)):
+                raise ValueError
+        except ValueError:
+            reject(directory, {"raw": line}, "unreadable queue line")
+            broken = True
+            continue
+        if not item["payload"].get("request_id"):
+            item["payload"]["request_id"] = uuid.uuid4().hex
+            broken = True
+        items.append(item)
+    if broken:
+        write_queue(directory, items)
+    return items
+
+
+def write_queue(directory: Path, items: list[dict]) -> None:
+    _write_lines(directory / "queue.jsonl", items)
+
+
 def enqueue(directory: Path, item: dict) -> None:
     _append(directory / "queue.jsonl", item)
 
 
 def reject(directory: Path, item: dict, reason: str) -> None:
     _append(directory / "rejected.jsonl", {**item, "rejected": reason, "rejected_at": now()})
-    print(f"journal: dropped a queued change ({reason}); kept in {directory / 'rejected.jsonl'}", file=sys.stderr)
+    print(f"journal: dropped a queued change ({reason}); kept in {directory / 'rejected.jsonl'}. "
+          "`journal.py replay-rejected` queues it again.", file=sys.stderr)
 
 
-def flush(client: Client, directory: Path) -> None:
-    """Send queued writes in order. Stops (keeping the rest) if the service is still unreachable."""
-    remaining = read_queue(directory)
-    if not remaining:
-        return
+def queue_waiting(directory: Path) -> bool:
     try:
-        while remaining:
-            item = remaining[0]
+        return (directory / "queue.jsonl").stat().st_size > 0
+    except FileNotFoundError:
+        return False
+
+
+def recently_down(directory: Path) -> bool:
+    try:
+        return time.time() - (directory / "down").stat().st_mtime < DOWN_SECONDS
+    except FileNotFoundError:
+        return False
+
+
+def mark_down(directory: Path) -> None:
+    os.close(_private_open(directory / "down", os.O_WRONLY | os.O_CREAT))
+    os.utime(directory / "down")
+
+
+def mark_up(directory: Path) -> None:
+    (directory / "down").unlink(missing_ok=True)
+
+
+def _settle(directory: Path, request_id: str, attempts: int | None = None) -> None:
+    """Remove a sent item from the queue, or record a failed attempt, by request id."""
+    with locked():
+        items = read_queue(directory)
+        if attempts is None:
+            items = [item for item in items if item["payload"]["request_id"] != request_id]
+        else:
+            for item in items:
+                if item["payload"]["request_id"] == request_id:
+                    item["attempts"] = attempts
+        write_queue(directory, items)
+
+
+def flush(client: Client, directory: Path) -> dict[str, dict]:
+    """Send queued writes in order; returns {request_id: result or {"error": message}}.
+    Skips if another process is flushing. Stops, keeping the rest, if the service is still down."""
+    results: dict[str, dict] = {}
+    with locked("flush.lock", blocking=False) as (_, acquired):
+        if not acquired:
+            return results
+        with locked():
+            items = read_queue(directory)
+        for item in items:
+            request_id = item["payload"]["request_id"]
             try:
-                result = send(client, item)
-                print(f"journal: sent queued change: {result.get('message', '')}", file=sys.stderr)
+                results[request_id] = send(client, item)
+                print(f"journal: sent queued change: {results[request_id].get('message', '')}", file=sys.stderr)
             except RequestError as error:
-                reject(directory, item, str(error))
-            remaining.pop(0)
-    finally:
-        write_queue(directory, remaining)
+                results[request_id] = {"error": str(error)}
+                with locked():
+                    reject(directory, item, str(error))
+            except ServerError as error:
+                attempts = item.get("attempts", 0) + 1
+                if attempts < MAX_ATTEMPTS:
+                    _settle(directory, request_id, attempts)
+                    mark_down(directory)
+                    raise
+                results[request_id] = {"error": f"failed {attempts} times ({error})"}
+                with locked():
+                    reject(directory, item, f"the service failed {attempts} times ({error})")
+            except Unavailable:
+                mark_down(directory)
+                raise
+            _settle(directory, request_id)
+        if items:
+            mark_up(directory)
+    return results
 
 
 # --- Commands ----------------------------------------------------------------
@@ -438,27 +601,50 @@ def write(arguments: argparse.Namespace, project: str, name: str, base: str, cli
     else:
         payload.update(key=arguments.key, status=arguments.status, note=arguments.note)
     item = {"action": arguments.command, "project_id": project, "payload": payload}
-    with queue_lock() as directory:
+    queued = f"queued {slug(arguments.key)}; the journal service is unreachable"
+
+    def park(directory: Path) -> None:
+        item["payload"]["at"] = item["queued_at"] = now()
+        enqueue(directory, item)
+
+    with locked() as (directory, _):
+        backlog, down = queue_waiting(directory), recently_down(directory)
+        if backlog or down:
+            park(directory)  # keep order behind earlier queued changes
+    if down:
+        print(queued)
+        return 0
+    if backlog:
         try:
-            flush(client, directory)
+            outcome = flush(client, directory).get(payload["request_id"])
+        except Unavailable:
+            outcome = None
+        if outcome is None:
+            print(queued)
+            return 0
+        if "error" in outcome:
+            raise SystemExit(outcome["error"])
+        result = outcome
+    else:
+        try:
             result = send(client, item)
         except Unavailable:
-            item["payload"]["at"] = now()
-            item["queued_at"] = item["payload"]["at"]
-            enqueue(directory, item)
-            print(f"queued {slug(arguments.key)}; the journal service is unreachable")
+            mark_down(directory)
+            with locked():
+                park(directory)
+            print(queued)
             return 0
+        mark_up(directory)
     print(result["message"])
     print(page_url(base, project))
     return 0
 
 
 def read(arguments: argparse.Namespace, project: str, base: str, client: Client) -> int:
-    with queue_lock() as directory:
-        flush(client, directory)
+    flush(client, state_dir())
     if arguments.command in ("path", "render"):
-        client.request("GET", client.project(project, "info"))
-        print(page_url(base, project))
+        info = client.request("GET", client.project(project, "info"))
+        print(page_url(base, project) if info.get("exists") else f"(no journal for {project})")
         return 0
     query = "?all=1" if arguments.all else ""
     entries = client.request("GET", client.project(project, "entries") + query)["entries"]
@@ -474,12 +660,34 @@ def read(arguments: argparse.Namespace, project: str, base: str, client: Client)
     return 0
 
 
+def replay_rejected() -> int:
+    with locked() as (directory, _):
+        rejected = []
+        for line in _read_lines(directory / "rejected.jsonl"):
+            try:
+                rejected.append(json.loads(line))
+            except ValueError:
+                rejected.append({"raw": line})
+        movable = [r for r in rejected if isinstance(r, dict) and r.get("action") in ("add", "set")]
+        for item in movable:
+            # A deliberate replay applies now; the original time stays on record beside it.
+            again = {k: v for k, v in item.items() if k not in ("rejected", "rejected_at", "attempts")}
+            payload = again["payload"] = dict(again.get("payload") or {})
+            again.setdefault("original_at", payload.get("at"))
+            payload["at"] = now()
+            enqueue(directory, again)
+        _write_lines(directory / "rejected.jsonl", [r for r in rejected if r not in movable])
+    print(f"moved {len(movable)} rejected change(s) back to the queue; the next journal call sends them")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     main = argparse.ArgumentParser(description=__doc__)
     main.add_argument("--project", type=Path, default=Path.cwd(), help="Any path inside the project (default: cwd)")
     main.add_argument("--by", help="Who is writing, e.g. your thread title and role (default: $JOURNAL_BY)")
     commands = main.add_subparsers(dest="command", required=True)
     commands.add_parser("path", help="Print the journal's live page URL")
+    commands.add_parser("id", help="Print this project's journal id")
     listing = commands.add_parser("list", help="Show entries; DONE and IGNORED items only with --all")
     listing.add_argument("--all", action="store_true")
     listing.add_argument("--origin", action="store_true", help="Also show who last wrote each entry")
@@ -498,23 +706,25 @@ def parser() -> argparse.ArgumentParser:
     for sub in (add, setter):
         sub.add_argument("--by", default=argparse.SUPPRESS, help="Who is writing (same as the global --by)")
     commands.add_parser("render", help="Print the journal's live page URL (pages render live)")
+    commands.add_parser("replay-rejected", help="Queue changes the service refused again (after fixing the cause)")
     return main
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
     try:
+        if arguments.command == "replay-rejected":
+            return replay_rejected()
         project, name = project_identity(arguments.project)
+        if arguments.command == "id":
+            print(project)
+            return 0
         base, token = load_config()
         client = Client(base, token)
         if arguments.command in ("add", "set"):
             return write(arguments, project, name, base, client)
         return read(arguments, project, base, client)
-    except ConfigError as error:
-        raise SystemExit(str(error)) from None
-    except AuthError as error:
-        raise SystemExit(str(error)) from None
-    except RequestError as error:
+    except (ConfigError, AuthError, ServiceMismatch, RequestError) as error:
         raise SystemExit(str(error)) from None
     except Unavailable as error:
         raise SystemExit(f"The journal service is unreachable ({error}); nothing was read. Try again later.") from None

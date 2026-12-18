@@ -13,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 from urllib.parse import quote
 import urllib.request
 
@@ -25,6 +27,7 @@ import journal  # noqa: E402
 import journal_server  # noqa: E402
 
 TOKEN = "test-token-0123456789abcdef"
+HOST = "testhost"
 
 
 def clean_environment(**extra: str) -> dict:
@@ -41,6 +44,55 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class Stub:
+    """A local HTTP server answering every request with a fixed status (no journal header)."""
+
+    def __init__(self, status: int, body: bytes = b"<h1>nope</h1>") -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self) -> None:
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class Hanging:
+    """Accepts connections and never answers; counts them."""
+
+    def __init__(self) -> None:
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(64)
+        self.connections: list[socket.socket] = []
+        self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self) -> None:
+        while True:
+            try:
+                self.connections.append(self.listener.accept()[0])
+            except OSError:
+                return
+
+    def close(self) -> None:
+        self.listener.close()
+        for connection in self.connections:
+            connection.close()
+
+
 class ServiceCase(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -48,12 +100,15 @@ class ServiceCase(unittest.TestCase):
         self.db = self.base / "journal.db"
         self.start_server()
         self.env = clean_environment(JOURNAL_URL=self.url, JOURNAL_TOKEN=TOKEN, JOURNAL_TIMEOUT="5",
-                                     XDG_STATE_HOME=str(self.base / "state"),
+                                     XDG_STATE_HOME=str(self.base / "state"), JOURNAL_HOST=HOST,
                                      JOURNAL_ENV_FILE=str(self.base / "absent.env"))
+        patcher = mock.patch.dict(os.environ, {"JOURNAL_HOST": HOST, "JOURNAL_ENV_FILE": str(self.base / "absent.env")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.project = self.repo("demo", "https://example.com/team/demo.git")
 
-    def start_server(self, port: int = 0) -> None:
-        self.server = journal_server.make_server(self.db, TOKEN, "127.0.0.1", port)
+    def start_server(self, port: int = 0, public_hosts: tuple[str, ...] = ()) -> None:
+        self.server = journal_server.make_server(self.db, TOKEN, "127.0.0.1", port, public_hosts)
         self.server.log_writes = False
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -88,9 +143,12 @@ class ServiceCase(unittest.TestCase):
     def cli(self, *arguments: str, project: Path | None = None) -> str:
         return self.run_cli(*arguments, project=project).stdout
 
-    def api(self, method: str, path: str, body: dict | None = None, token: str | None = TOKEN) -> tuple[int, dict]:
+    def api(self, method: str, path: str, body: dict | None = None, token: str | None = TOKEN,
+            host: str | None = None) -> tuple[int, dict]:
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
         headers = {"Content-Type": "application/json"}
+        if host:
+            headers["Host"] = host
         if token:
             headers["Authorization"] = "Bearer " + token
         connection.request(method, path, json.dumps(body) if body is not None else None, headers)
@@ -272,10 +330,16 @@ class IsolationTests(ServiceCase):
 class ProjectIdentityTests(unittest.TestCase):
     def test_remote_urls_normalise(self) -> None:
         cases = {
-            "https://github.com/Owner/Repo.git": "github.com/Owner/Repo",
-            "https://user:pw@GitHub.com:443/Owner/Repo.git/": "github.com/Owner/Repo",
-            "git@github.com:Owner/Repo.git": "github.com/Owner/Repo",
-            "ssh://git@GITHUB.com:22/Owner/Repo": "github.com/Owner/Repo",
+            "https://github.com/Owner/Repo.git": "github.com/owner/repo",
+            "https://user:pw@GitHub.com:443/Owner/Repo.git/": "github.com/owner/repo",
+            "git@github.com:Owner/Repo.git": "github.com/owner/repo",
+            "ssh://git@GITHUB.com:22/Owner/Repo": "github.com/owner/repo",
+            "https://GitLab.com/Group/Sub/Project.git?ref=x#frag": "gitlab.com/group/sub/project",
+            "https://codeberg.org/Owner/Repo": "codeberg.org/owner/repo",
+            "https://Example.org/Owner/Repo.git": "example.org/Owner/Repo",
+            "https://token@example.org:8443/Owner/Repo.git?x=1": "example.org:8443/Owner/Repo",
+            "ssh://git@example.org:2222/team/repo.git": "example.org:2222/team/repo",
+            "git@example.org:team/repo.git#main": "example.org/team/repo",
             "git://example.org//group/sub/project.git": "example.org/group/sub/project",
             "https://example.org/a/../b": None,
         }
@@ -285,8 +349,24 @@ class ProjectIdentityTests(unittest.TestCase):
         self.assertEqual(journal.normalise_remote("file:///srv/git/repo.git/", host="h"), "local/h/srv/git/repo")
         self.assertEqual(journal.normalise_remote("../up.git", Path("/work/clone"), host="h"), "local/h/work/up")
 
+    def test_host_part(self) -> None:
+        with mock.patch.dict(os.environ, {"JOURNAL_HOST": "My-Qube", "JOURNAL_ENV_FILE": "/nonexistent"}):
+            self.assertEqual(journal.hostname(), "my-qube")
+        with mock.patch.dict(os.environ, {"JOURNAL_ENV_FILE": "/nonexistent"}):
+            os.environ.pop("JOURNAL_HOST", None)
+            with mock.patch.object(journal, "tailscale_name", return_value="Node-1"):
+                self.assertEqual(journal.hostname(), "node-1")
+            with mock.patch.object(journal, "tailscale_name", return_value=None):
+                self.assertEqual(journal.hostname(), socket.gethostname().lower())
+        with mock.patch.dict(os.environ, {"JOURNAL_HOST": "bad/host"}):
+            with self.assertRaises(journal.ConfigError):
+                journal.hostname()
+
     def test_identity_rules(self) -> None:
-        host = socket.gethostname()
+        host = "idhost"
+        patcher = mock.patch.dict(os.environ, {"JOURNAL_HOST": host})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary).resolve()
             plain = base / "plain"
@@ -348,6 +428,32 @@ class AuthAndValidationTests(ServiceCase):
         self.assertEqual((status, response["error"]), (413, "too_large"))
         self.assertEqual(self.entries(), [])
 
+    def test_timestamps_and_content_length_are_checked(self) -> None:
+        path = "/api/projects/example.com/team/demo/entries"
+        for at in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"):
+            status, response = self.api("POST", path, {"key": "k", "title": "t", "at": at})
+            self.assertEqual((status, response["error"]), (400, "invalid_field"), at)
+        with socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=10) as raw:
+            raw.sendall(f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {TOKEN}\r\n".encode()
+                        + "Content-Length: \u00b2\r\n\r\nxx".encode("latin-1"))
+            self.assertIn(b" 411 ", raw.recv(4096).split(b"\r\n")[0] + b" ")
+
+    def test_host_header_is_checked(self) -> None:
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="evil.example")[0], 421)
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="localhost:9")[0], 200)
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        connection.request("GET", "/", headers={"Host": "rebound.example"})
+        self.assertEqual(connection.getresponse().status, 421)
+        connection.close()
+        self.stop_server()
+        self.start_server(public_hosts=("Journal.example.ts.net",))
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="journal.example.ts.net:8445")[0], 200)
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="other.example.ts.net")[0], 421)
+        self.stop_server()
+        self.start_server(public_hosts=("journal.example.ts.net:8445",))
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="journal.example.ts.net:8445")[0], 200)
+        self.assertEqual(self.api("GET", "/api/projects/a/b/entries", host="journal.example.ts.net:9999")[0], 421)
+
     def test_schema_is_versioned_and_backup_works(self) -> None:
         self.cli("add", "--key", "k", "--title", "T")
         self.assertEqual(journal_server.init_db(self.db), 1)
@@ -369,19 +475,21 @@ class AttributionTests(ServiceCase):
                "CODEX_SESSION_TOKEN": "leak-1", "CODEX_API_KEY": "leak-2", "OPENCODE_SESSION_ID": "oc-5",
                "OPENCODE_SESSION_SECRET": "leak-3", "CLAUDE_CODE_SESSION_ID": "cc-7", "CLAUDECODE": "1",
                "CLAUDE_CODE_MESSAGING_TOKEN": "leak-4", "MY_PASSWORD": "leak-5", "AI_AGENT": "claude-code_test",
-               "CODEX_THREAD_AUTH": "leak-6", "JOURNAL_BY": "1: Env label"}
+               "CODEX_THREAD_AUTH": "leak-6", "JOURNAL_BY": "1: Env label", "CLAUDE_CODE_CHILD_SESSION": "1"}
         self.run_cli("add", "--key", "k", "--title", "T", "--by", "2: Milestone F / implementation subagent", env=env)
         self.run_cli("set", "k", "DOING", env=env)
         entry = self.entries()[0]
         origin = entry["origin"]
         self.assertEqual(origin["by"], "2: Milestone F / implementation subagent")
-        self.assertEqual(origin["env"], {"AI_AGENT": "claude-code_test", "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "cc-7",
+        self.assertEqual(origin["env"], {"AI_AGENT": "claude-code_test", "CLAUDECODE": "1",
+                                         "CLAUDE_CODE_CHILD_SESSION": "1", "CLAUDE_CODE_SESSION_ID": "cc-7",
                                          "CODEX_THREAD_ID": "codex-thread-9", "OPENCODE_SESSION_ID": "oc-5",
                                          "T3CODE_THREAD_ID": "thread-123"})
         self.assertEqual(origin["branch"], "feature/x")
         self.assertEqual(Path(origin["worktree"]), self.project.resolve())
         self.assertEqual(len(origin["commit"]), 40)
-        self.assertEqual(origin["host"], socket.gethostname())
+        self.assertEqual(origin["host"], HOST)
+        self.assertTrue(origin["parent"])
         self.assertIn("user", origin)
         self.assertIn("cwd", origin)
         self.assertEqual([h["origin"].get("by") for h in entry["history"]], ["2: Milestone F / implementation subagent", "1: Env label"])
@@ -391,7 +499,7 @@ class AttributionTests(ServiceCase):
             self.assertNotIn(secret, dump)
         self.assertEqual(self.run_cli("list", env=env).stdout.strip(), "[DOING] k: T")
         self.assertEqual(self.run_cli("list", "--origin", env=env).stdout.splitlines()[1].strip(),
-                         "by 1: Env label · thread thread-123 · on " + socket.gethostname() + " · branch feature/x")
+                         f"by 1: Env label · thread thread-123 · on {HOST} · branch feature/x")
         self.assertIn("by 1: Env label · thread thread-123", self.project_page())
 
     def test_server_filters_secret_env_names_too(self) -> None:
@@ -447,7 +555,8 @@ class QueueTests(ServiceCase):
         finally:
             failing.shutdown()
             failing.server_close()
-        self.assertIn("added k [TODO]", self.run_cli("add", "--key", "j", "--title", "J").stderr)
+        self.assertIn("queued j", self.run_cli("add", "--key", "j", "--title", "J").stdout)
+        self.assertIn("added k [TODO]", self.run_cli("list").stderr)
         self.assertEqual([e["key"] for e in self.entries()], ["k", "j"])
 
     def test_rejected_queued_change_does_not_block_the_rest(self) -> None:
@@ -468,6 +577,119 @@ class QueueTests(ServiceCase):
         status, response = self.api("POST", path + "status", {"key": "k", "status": "DONE", "request_id": "r2"})
         self.assertEqual((status, response["result"]), (200, "duplicate"))
         self.assertEqual(len(self.entries()[0]["history"]), 2)
+
+
+class OfflinePathTests(ServiceCase):
+    def queue_dir(self) -> Path:
+        return self.base / "state/agent-journal"
+
+    def queue_lines(self) -> list[dict]:
+        path = self.queue_dir() / "queue.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def queue_offline(self, *arguments: str) -> None:
+        down = {**self.env, "JOURNAL_URL": f"http://127.0.0.1:{free_port()}"}
+        self.assertIn("queued", self.run_cli(*arguments, env=down).stdout)
+        (self.queue_dir() / "down").unlink(missing_ok=True)
+
+    def test_concurrent_offline_writes_do_not_wait_for_each_other(self) -> None:
+        hanging = Hanging()
+        self.addCleanup(hanging.close)
+        env = {**self.env, "JOURNAL_URL": hanging.url, "JOURNAL_TIMEOUT": "2", "JOURNAL_CONNECT_TIMEOUT": "1"}
+        started = time.monotonic()
+        processes = [subprocess.Popen([sys.executable, str(SCRIPT), "--project", str(self.project), "add", "--key", f"k{n}",
+                                       "--title", f"T{n}"], env=env, stdout=subprocess.PIPE, text=True) for n in range(6)]
+        outputs = [process.communicate(timeout=60)[0] for process in processes]
+        elapsed = time.monotonic() - started
+        self.assertTrue(all("queued" in output for output in outputs), outputs)
+        self.assertLess(elapsed, 9, "writers were serialised behind each other's timeouts")
+        self.assertEqual(sorted(item["payload"]["key"] for item in self.queue_lines()), [f"k{n}" for n in range(6)])
+        # With the service marked down, further writes queue at once without touching the network.
+        seen = len(hanging.connections)
+        started = time.monotonic()
+        self.assertIn("queued k6", self.run_cli("add", "--key", "k6", "--title", "T6", env=env).stdout)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(len(hanging.connections), seen)
+        self.assertEqual(self.cli("list").count("\n"), 7)
+        self.assertEqual(self.queue_lines(), [])
+
+    def test_backlog_queues_behind_and_flushes_with_the_new_write(self) -> None:
+        self.queue_offline("add", "--key", "first", "--title", "First")
+        lines = self.run_cli("add", "--key", "second", "--title", "Second").stdout.splitlines()
+        self.assertEqual(lines[0], "added second [TODO]")
+        self.assertEqual([e["key"] for e in self.entries()], ["first", "second"])
+
+    def test_flush_is_skipped_while_another_process_flushes(self) -> None:
+        import fcntl
+        self.queue_offline("add", "--key", "held", "--title", "Held")
+        with open(self.queue_dir() / "flush.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(self.cli("list").strip(), "(no entries)")
+            self.assertEqual(len(self.queue_lines()), 1)
+        self.assertEqual(self.cli("list").strip(), "[TODO] held: Held")
+
+    def test_foreign_errors_keep_the_queue(self) -> None:
+        self.queue_offline("add", "--key", "kept", "--title", "Kept")
+        static = Stub(405)
+        self.addCleanup(static.close)
+        for url in (static.url, self.url + "/nope"):
+            result = self.run_cli("list", env={**self.env, "JOURNAL_URL": url}, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("check JOURNAL_URL", result.stderr)
+            self.assertEqual([item["payload"]["key"] for item in self.queue_lines()], ["kept"])
+            self.assertFalse((self.queue_dir() / "rejected.jsonl").exists())
+        ok = Stub(200, b"<html>static share</html>")
+        self.addCleanup(ok.close)
+        result = self.run_cli("add", "--key", "x", "--title", "X", env={**self.env, "JOURNAL_URL": ok.url}, check=False)
+        self.assertIn("did not answer like the journal service", result.stderr)
+        self.assertEqual(self.cli("list").strip(), "[TODO] kept: Kept\n[TODO] x: X")
+
+    def test_rejected_changes_can_be_replayed(self) -> None:
+        self.queue_offline("set", "later", "DONE", "--note", "too early")
+        self.assertIn("dropped a queued change", self.run_cli("list").stderr)
+        self.cli("add", "--key", "later", "--title", "Later")
+        self.assertIn("moved 1 rejected change(s)", self.cli("replay-rejected"))
+        self.assertFalse((self.queue_dir() / "rejected.jsonl").exists())
+        self.assertEqual(self.cli("list", "--all").strip(), "[DONE] later: Later")
+
+    def test_corrupt_queue_lines_are_dropped_once(self) -> None:
+        self.queue_offline("add", "--key", "good", "--title", "Good")
+        with open(self.queue_dir() / "queue.jsonl", "a") as queue:
+            queue.write("not json\n")
+        self.assertEqual(self.cli("list").strip(), "[TODO] good: Good")
+        self.cli("list")
+        rejected = (self.queue_dir() / "rejected.jsonl").read_text().splitlines()
+        self.assertEqual(len(rejected), 1)
+        self.assertEqual(json.loads(rejected[0])["raw"], "not json")
+
+    def test_repeated_server_errors_reject_the_item(self) -> None:
+        self.queue_offline("add", "--key", "poison", "--title", "Poison")
+        broken = Stub(500)
+        self.addCleanup(broken.close)
+        env = {**self.env, "JOURNAL_URL": broken.url}
+        for attempt in (1, 2):
+            self.assertNotEqual(self.run_cli("list", env=env, check=False).returncode, 0)
+            self.assertEqual(self.queue_lines()[0]["attempts"], attempt)
+        result = self.run_cli("list", env=env, check=False)
+        self.assertIn("failed 3 times", result.stderr)
+        self.assertEqual(self.queue_lines(), [])
+        self.assertIn("poison", (self.queue_dir() / "rejected.jsonl").read_text())
+
+
+class CommandTests(ServiceCase):
+    def test_id_needs_no_service_and_path_has_no_dead_link(self) -> None:
+        env = {k: v for k, v in self.env.items() if k not in ("JOURNAL_URL", "JOURNAL_TOKEN")}
+        self.assertEqual(self.run_cli("id", env=env).stdout.strip(), "example.com/team/demo")
+        plain = self.base / "plain"
+        plain.mkdir()
+        self.assertEqual(self.cli("id", project=plain).strip(), f"local/{HOST}{plain.resolve()}")
+        self.assertEqual(self.cli("path").strip(), "(no journal for example.com/team/demo)")
+        self.cli("add", "--key", "k", "--title", "T")
+        self.assertEqual(self.cli("path").strip(), f"{self.url}/p/example.com/team/demo/")
+
+    def test_long_keys_are_slugged_and_cut_like_before(self) -> None:
+        self.assertIn("added " + "x" * 64 + " [TODO]", self.cli("add", "--key", "X" * 300, "--title", "Long"))
+        self.assertIn("set " + "x" * 64 + " [DONE]", self.cli("set", "x" * 300, "DONE"))
 
 
 class ConcurrencyTests(ServiceCase):

@@ -9,7 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_journal import SCRIPTS, ServiceCase  # noqa: E402
+from test_journal import HOST, SCRIPTS, ServiceCase  # noqa: E402
 
 sys.path.insert(0, str(SCRIPTS))
 import migrate_legacy  # noqa: E402
@@ -79,12 +79,17 @@ class MigrationTests(ServiceCase):
         self.assertIn("2 new entries", self.migrate("diff", str(self.legacy)))
         self.assertIn("would import", self.migrate("import", str(self.legacy), "--dry-run"))
         self.assertEqual(self.entries(), [])
-        self.assertIn("2 added, 0 updated, 0 unchanged", self.migrate("import", str(self.legacy)))
+        output = self.migrate("import", str(self.legacy), "--by", "1: Importer")
+        self.assertIn("-> project id example.com/team/demo: 2 added, 0 updated, 0 unchanged", output)
         entries = {e["key"]: e for e in self.entries()}
         self.assertEqual(entries["leak"]["status"], "DONE")
-        self.assertEqual(entries["leak"]["origin"], {"migrated_from": f"{migrate_legacy.client.hostname()}:{self.legacy.resolve()}"})
+        origin = entries["leak"]["origin"]
+        self.assertEqual(origin["migrated_from"], f"{HOST}:{self.legacy.resolve()}")
+        self.assertEqual((origin["host"], origin["by"]), (HOST, "1: Importer"))
+        self.assertIn("user", origin)
         self.assertEqual(len(entries["leak"]["history"]), 2)
         self.assertIn("migrated from", self.project_page())
+        self.assertIn("by 1: Importer", self.project_page())
         before = self.dump()
         self.assertIn("0 added, 0 updated, 2 unchanged", self.migrate("import", str(self.legacy)))
         self.assertEqual(self.dump(), before)
@@ -120,6 +125,37 @@ class MigrationTests(ServiceCase):
         self.assertEqual([h.get("note") for h in leak["history"]], [None, "fixed", "live"])
         self.assertEqual(leak["status"], "TODO")
         self.assertIn("0 added, 0 updated, 2 unchanged", self.migrate("import", str(self.legacy)))
+
+    def test_entry_status_newer_than_its_history(self) -> None:
+        self.data["entries"][1].update(status="DONE", updated="2026-11-04T00:00:00+00:00")
+        self.save()
+        self.migrate("import", str(self.legacy))
+        idea = {e["key"]: e for e in self.entries()}["idea"]
+        self.assertEqual(idea["status"], "DONE")
+        self.assertEqual([(h["at"], h["status"]) for h in idea["history"]],
+                         [("2026-11-03T00:00:00+00:00", "TODO"), ("2026-11-04T00:00:00+00:00", "DONE")])
+        self.assertIn("0 added, 0 updated, 2 unchanged", self.migrate("import", str(self.legacy)))
+
+    def test_over_long_fields_are_truncated_and_reported(self) -> None:
+        self.data["entries"][0]["title"] = "T" * 2000
+        self.data["entries"][0]["history"][1]["note"] = "n" * 70000
+        self.data["entries"][0]["key"] = "K" * 300
+        self.save()
+        output = self.migrate("import", str(self.legacy))
+        self.assertIn("truncated " + "k" * 64 + ": title truncated from 2000 characters", output)
+        self.assertIn("note at 2026-11-02T00:00:00+00:00 truncated from 70000 characters", output)
+        self.assertIn("2 added", output)
+        entry = {e["key"]: e for e in self.entries()}["k" * 64]
+        self.assertEqual(len(entry["title"]), 1000)
+        self.assertTrue(entry["title"].endswith(" …[truncated]"))
+        self.assertIn("0 added, 0 updated, 2 unchanged", self.migrate("import", str(self.legacy)))
+
+    def test_diff_with_project_id(self) -> None:
+        output = self.migrate("diff", str(self.legacy), "--project-id", "local/archive/demo")
+        self.assertIn("-> project id local/archive/demo: 2 new entries", output)
+        self.migrate("import", str(self.legacy), "--project-id", "local/archive/demo")
+        self.assertIn("project id local/archive/demo: up to date", self.migrate("diff", str(self.legacy), "--project-id", "local/archive/demo"))
+        self.assertEqual(self.entries(), [])
 
     def test_project_dir_and_isolation(self) -> None:
         other = self.repo("other", "https://example.com/team/other.git")

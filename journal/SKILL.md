@@ -19,14 +19,20 @@ directory it runs in (or `--project PATH`) and applies the rules below; the
 service keeps each project's items strictly separate.
 
 - A Git repository with a remote is identified by that remote (`origin`, else
-  the first remote alphabetically), as `host/owner/repo`. Every clone and
-  worktree of the same remote shares one journal.
-- A Git repository without a remote is `local/<hostname>/<main worktree path>`;
+  the first remote alphabetically), as `host/owner/repo` (with `:port` for a
+  non-default port; all lowercase on GitHub, GitLab and Codeberg). Every clone
+  and worktree of the same remote shares one journal.
+- A Git repository without a remote is `local/<host>/<main worktree path>`;
   its linked worktrees share it.
-- Any other directory is `local/<hostname>/<path>`.
+- Any other directory is `local/<host>/<path>`.
+
+`<host>` is `JOURNAL_HOST` if set, else this machine's Tailscale node name,
+else its hostname. `journal.py id` prints the project id.
 
 Nothing is written to the checkout: no `.agent-journal/` directory, no Git
-exclude entries and no local HTML.
+exclude entries and no local HTML. If you find an `.agent-journal/` directory
+left by an earlier version, merge it (see [Moving old journals
+in](#moving-old-journals-in)) or report it to your superior, then carry on.
 
 ## Setup
 
@@ -95,7 +101,8 @@ environment (never tokens, keys or other credentials). Add your own identity wit
 ## Share the journal
 
 The journal is a live page on the service; there is nothing to render or
-publish. `path` prints the project's link:
+publish. `path` prints the project's link, or `(no journal for <id>)` when
+the project has no entries yet:
 
 ```bash
 python3 /path/to/journal/scripts/journal.py path
@@ -113,8 +120,12 @@ its original time and attribution, and the script prints
 `queued <key>; the journal service is unreachable`. The next successful call
 sends the queue first, in order. Queued changes the service refuses (for
 example `set` on a key that does not exist) move to `rejected.jsonl` beside it.
-`list` and `path` fail with an error while the service is down. A rejected
-token is never queued: fix `JOURNAL_TOKEN`.
+While the queue is not empty, or within a minute of finding the service down,
+new changes join the queue at once without waiting on the network. `list` and
+`path` fail with an error while the service is down. A rejected token, or a
+`JOURNAL_URL` that does not answer like the journal service, is never queued or
+dropped: fix the setting. After fixing whatever made the service refuse a change,
+`journal.py replay-rejected` queues the rejected changes again.
 
 ## Running the service
 
@@ -123,6 +134,10 @@ reads `JOURNAL_TOKEN` (required, at least 16 characters, for example from
 `openssl rand -hex 32`), `JOURNAL_DB` (default
 `~/.local/share/agent-journal/journal.db`), `JOURNAL_BIND` (default `127.0.0.1`)
 and `JOURNAL_PORT` (default `8745`) from the environment or this skill's `.env`.
+It answers only requests whose `Host` is `127.0.0.1`, `localhost`, the bind
+address or `JOURNAL_PUBLIC_HOST` (comma-separated; a name without a port matches
+any port), so set `JOURNAL_PUBLIC_HOST` to the machine's `<machine>.<tailnet>.ts.net`
+name, which `tailscale serve` passes through.
 The JSON API under `/api/` needs `Authorization: Bearer <token>`; the HTML pages
 (`/`, `/p/<project id>/`) and `/healthz` are read-only and need none, so expose
 the service on the tailnet only, never through Funnel. A systemd user unit:
@@ -162,6 +177,10 @@ python3 /path/to/journal/scripts/migrate_legacy.py import /repo/.agent-journal/j
 python3 /path/to/journal/scripts/migrate_legacy.py import-html /published/journal-x --project-id ID
 ```
 
-`import-html` recovers a published page whose `journal.json` is gone; give it the
-project id that `journal.py list` would use there (`--project-id`). Pages only
-show history rows that had notes, so those imports are partial.
+Both print the project id they use; pass `--project-id` to override it. If you
+find a legacy directory while working, run `diff` and then `import` for it, or
+report it to your superior. `import-html` recovers a published page whose
+`journal.json` is gone; get its id by running `journal.py id` in the project's
+checkout (or `journal.py --project DIR id`). Pages only show history rows that
+had notes, so those imports are partial. Fields over the service's limits are
+shortened with a ` …[truncated]` marker and reported.

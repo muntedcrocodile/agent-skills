@@ -21,24 +21,22 @@ import traceback
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from journal import (ADD_STATUSES, COLLAPSED, STATUSES, ConfigError, encode_project,  # noqa: E402
-                     harness_ids, setting, slug, validate_project_id)
+from journal import (ADD_STATUSES, COLLAPSED, LIMITS, MAX_TAGS, SERVICE_HEADER, STATUSES, ConfigError,  # noqa: E402
+                     encode_project, harness_ids, setting, slug, validate_project_id)
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets/journal.html"
 ACTIVE_ORDER = {"REOCCURED": 0, "DOING": 1, "TODO": 2}
 DEFAULT_BIND = "127.0.0.1"
 DEFAULT_PORT = 8745
 DEFAULT_DB = "~/.local/share/agent-journal/journal.db"
-CONFIG = ("JOURNAL_DB", "JOURNAL_BIND", "JOURNAL_PORT", "JOURNAL_TOKEN")
+CONFIG = ("JOURNAL_DB", "JOURNAL_BIND", "JOURNAL_PORT", "JOURNAL_TOKEN", "JOURNAL_PUBLIC_HOST")
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 MIN_TOKEN = 16
 MAX_BODY = 1024 * 1024
 MAX_IMPORT_BODY = 16 * 1024 * 1024
 MAX_IMPORT_ENTRIES = 1000
-LIMITS = {"key": 200, "title": 1000, "detail": 65536, "where": 4096, "note": 65536, "display_name": 200,
-          "request_id": 64, "tag": 100}
-MAX_TAGS = 50
 MAX_HISTORY = 10000
-ORIGIN_FIELDS = ("by", "host", "user", "cwd", "worktree", "branch", "commit", "migrated_from")
+ORIGIN_FIELDS = ("by", "host", "user", "cwd", "worktree", "branch", "commit", "parent", "migrated_from")
 DEFAULT_REOCCUR_NOTE = "Encountered again after being marked DONE"
 
 MIGRATIONS: list[tuple[int, list[str]]] = [
@@ -154,11 +152,11 @@ def timestamp(value, name: str = "at") -> str:
         raise ApiError(400, "invalid_field", f"{name} must be an ISO 8601 timestamp.")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    except (ValueError, OverflowError):
         raise ApiError(400, "invalid_field", f"{name} must be an ISO 8601 timestamp.") from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).replace(microsecond=0).isoformat()
 
 
 def request_time(data: dict) -> str:
@@ -299,7 +297,7 @@ def set_status(connection: sqlite3.Connection, project: str, data: dict) -> dict
 
 def origin_summary(origin: dict) -> str:
     if origin.get("migrated_from"):
-        return f"migrated from {origin['migrated_from']}"
+        return f"migrated from {origin['migrated_from']}" + (f" by {origin['by']}" if origin.get("by") else "")
     env = origin.get("env") or {}
     thread = (env.get("T3CODE_THREAD_ID")
               or next((v for k, v in env.items() if k.startswith("CODEX_") and "THREAD" in k), None)
@@ -376,6 +374,10 @@ def legacy_entry(raw) -> dict:
         raise ApiError(error.status, error.code, f"entry {key}: {error.message}") from None
     if not rows:
         rows.append((entry["updated"] or entry["created"] or now(), state, None))
+    latest = sorted(rows, key=lambda row: row[0])[-1]
+    if raw.get("status") is not None and latest[1] != state:
+        # The entry's own status is newer than its history says; keep it as a final row.
+        rows.append((max(entry["updated"] or latest[0], latest[0]), state, None))
     entry["history"], entry["occurrences"] = rows, occurrences
     entry["created"] = min(entry["created"] or rows[0][0], *(row[0] for row in rows))
     return entry
@@ -562,6 +564,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "internal", "message": "Internal server error."})
 
     def route(self, method: str) -> None:
+        if not self.known_host():
+            raise ApiError(421, "misdirected", "Unknown Host header; set JOURNAL_PUBLIC_HOST on the service.")
         path = urlsplit(self.path).path
         if not path.startswith("/"):
             raise ApiError(400, "bad_request", "Bad request path.")
@@ -584,7 +588,22 @@ class Handler(BaseHTTPRequestHandler):
             if page is None:
                 return self.send_html(404, "<!doctype html><title>Not found</title><p>No journal for this project.</p>")
             return self.send_html(200, page)
-        raise ApiError(404, "not_found", "Not found.")
+        raise ApiError(404, "unknown_route", "Not found.")
+
+    def known_host(self) -> bool:
+        """Refuse requests for other names (DNS rebinding); the proxy forwards the public name."""
+        host = self.headers.get("Host", "").strip().lower()
+        if host.startswith("["):
+            name = host[:host.find("]") + 1]
+        else:
+            name = host.partition(":")[0]
+        if not name:
+            return False
+        if name in LOCAL_HOSTS or name in self.server.extra_hosts:
+            return True
+        # A public host given with a port must match exactly; without one, any port matches.
+        return any(host == public if ":" in public.rpartition("]")[2] else name == public
+                   for public in self.server.public_hosts)
 
     def authorise(self) -> None:
         supplied = self.headers.get("Authorization", "").encode("utf-8", "replace")
@@ -593,7 +612,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self, method: str, segments: list[str], query: str) -> None:
         if len(segments) < 3 or segments[0] != "projects":
-            raise ApiError(404, "not_found", "Not found.")
+            raise ApiError(404, "unknown_route", "Not found.")
         project, action = decode_project(segments[1:-1]), segments[-1]
         if method == "GET" and action == "entries":
             include_all = parse_qs(query).get("all", ["0"])[0] in ("1", "true")
@@ -608,11 +627,13 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and action == "import":
             data = self.body(MAX_IMPORT_BODY)
             return self.write("import", project, import_entries, data, dry_run=data.get("dry_run") is True)
-        raise ApiError(404 if action not in ("entries", "info", "status", "import") else 405, "not_found", "Not found.")
+        if action in ("entries", "info", "status", "import"):
+            raise ApiError(405, "method_not_allowed", "Method not allowed.")
+        raise ApiError(404, "unknown_route", "Not found.")
 
     def body(self, limit: int) -> dict:
         length = self.headers.get("Content-Length", "")
-        if self.headers.get("Transfer-Encoding") or not length.isdigit():
+        if self.headers.get("Transfer-Encoding") or not (length.isascii() and length.isdigit()):
             raise ApiError(411, "length_required", "A Content-Length header is required.")
         if int(length) > limit:
             self.close_connection = True
@@ -655,6 +676,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def redirect(self, location: str) -> None:
         self.send_response(301)
+        self.send_header(SERVICE_HEADER, "1")
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -672,6 +694,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(SERVICE_HEADER, "1")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
@@ -683,21 +706,25 @@ class JournalServer(ThreadingHTTPServer):
     request_queue_size = 128
     log_writes = True
 
-    def __init__(self, address: tuple[str, int], db_path: Path, token: str) -> None:
+    def __init__(self, address: tuple[str, int], db_path: Path, token: str, public_hosts: tuple[str, ...] = ()) -> None:
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         self.db_path, self.token = str(db_path), token
+        self.public_hosts = tuple(h.strip().lower() for h in public_hosts if h.strip())
+        bind = address[0].lower()
+        self.extra_hosts = () if bind in ("", "0.0.0.0", "::") else ((f"[{bind}]",) if ":" in bind else (bind,))
         super().__init__(address, Handler)
 
 
-def make_server(db_path: str | Path, token: str, bind: str = DEFAULT_BIND, port: int = DEFAULT_PORT) -> JournalServer:
+def make_server(db_path: str | Path, token: str, bind: str = DEFAULT_BIND, port: int = DEFAULT_PORT,
+                public_hosts: tuple[str, ...] = ()) -> JournalServer:
     if not token or len(token) < MIN_TOKEN:
         raise ConfigError(f"Refusing to start: set JOURNAL_TOKEN (at least {MIN_TOKEN} characters), "
                           "for example from `openssl rand -hex 32`.")
     database = Path(db_path).expanduser()
     database.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     init_db(database)
-    return JournalServer((bind, port), database, token)
+    return JournalServer((bind, port), database, token, public_hosts)
 
 
 def backup(db_path: str | Path, destination: str | Path) -> Path:
@@ -741,7 +768,8 @@ def main(argv: list[str] | None = None) -> int:
         token = setting("JOURNAL_TOKEN", CONFIG) or ""
         bind = options.bind or setting("JOURNAL_BIND", CONFIG) or DEFAULT_BIND
         port = options.port or int(setting("JOURNAL_PORT", CONFIG) or DEFAULT_PORT)
-        server = make_server(database, token, bind, port)
+        public = tuple((setting("JOURNAL_PUBLIC_HOST", CONFIG) or "").split(","))
+        server = make_server(database, token, bind, port, public)
     except (ConfigError, ValueError) as error:
         raise SystemExit(str(error)) from None
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())

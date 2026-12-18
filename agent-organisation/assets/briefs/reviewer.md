@@ -61,15 +61,20 @@ Your immediate superior is the PR review manager (<link>). Send requests there.
 
 ## Post
 
-Tag each finding **must-fix** or **nit**.
+Report must-fix findings and minor issues alike. Must-fix findings block the
+PR. Minor issues are nits: they don't block it, and the author may fix them
+or leave them.
 
-1. Post an inline comment for each finding:
+1. Post an inline comment for each finding, starting its body with
+   `must-fix:` or `nit:`. Where a finding has no line to anchor to, put it in
+   the summary review under the same prefix:
 
    ```bash
    gh api repos/{owner}/{repo}/pulls/<N>/comments -f body=… -f commit_id=<head sha> -f path=… -F line=… -f side=RIGHT
    ```
 
 2. Post one summary review: `gh pr review <N> --comment --body-file <file>`.
+   List the must-fix findings first, then the nits.
 
 End the summary review, once, with the `github-footer` skill's footer. Write no bare
 `@name`, because posts come from the owner's account and would notify that

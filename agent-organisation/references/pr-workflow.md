@@ -114,6 +114,21 @@ Don't run the full build or test suite, because CI does. List in the PR what
 you ran and what you left to CI. For a PR into `dev` this gate is the whole
 check; nothing runs after it until the next interim build.
 
+## Review findings
+
+- Reviewers raise two kinds of finding, both posted on the PR in the same
+  review, inline where possible and signed with the
+  [`github-footer`](../../github-footer/SKILL.md):
+  - `must-fix:` blocks the PR until it is fixed, or the PR review manager
+    accepts the lead's "won't fix, because …";
+  - `nit:` a minor issue that doesn't block. The lead may fix it in the PR or
+    leave it.
+- Several review rounds are normal, for PRs into `dev` too. Delta rounds
+  re-check the new commits.
+- At hand-off, the PR review manager logs every nit still unfixed in the
+  project journal as a `[TODO]` linking its PR comment, so nothing raised is
+  lost.
+
 ## The PR description
 
 Use the project's PR template ([starter](../assets/pull_request_template.md)).

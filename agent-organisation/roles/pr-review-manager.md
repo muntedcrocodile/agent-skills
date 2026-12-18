@@ -64,9 +64,11 @@ don't.
    Run at most 5 reviewers at once across all PRs. Queue the rest, with the
    critical path first.
 4. **Judge the findings.** Reviewers post on the PR and report to you.
+   - Reviewers raise must-fix findings and minor issues. Minor issues go on
+     the PR as `nit:` comments in the same review; they don't block it.
    - Send the lead an actionable list of must-fix findings, with a comment
-     link for each. Log nice-to-haves and nits in the project journal as
-     `[TODO]` instead of holding the PR for them.
+     link for each, and the count and links of the nits. The lead may fix
+     nits in the PR or leave them.
    - Post your own big-picture comment only when it's warranted:
      - scope creep beyond the spec;
      - a PR too big to review well (ask for a split);
@@ -90,6 +92,8 @@ don't.
    - the base is current.
 
    Then:
+   - log each nit still unfixed in the project journal as a `[TODO]`,
+     linking its PR comment;
    - add the `ready-for-merge` label;
    - send the project manager: `PR #N <title> — ready. <one line: what>.
      Review: <rounds> round(s), <fixed>/<won't-fix, with reasons>. CI <run>

@@ -1,6 +1,6 @@
 ---
 name: t3-thread-search
-description: Search existing T3 Code threads thoroughly. A fast read-only pass over titles, projects, branches, dates and message text finds candidates, then live Jev grades them against the query and reports the cost. Use when you need to find an earlier thread, decision, report or discussion in T3 Code, or when the T3 thread search tool misses archived, settled or subagent threads.
+description: Search existing T3 Code threads thoroughly. A fast read-only pass over titles, projects, branches, dates and message text, and optionally the commands agents ran and their output, finds candidates, then live Jev grades them against the query and reports the cost. Use when you need to find an earlier thread, decision, report or discussion in T3 Code, to find which thread ran a command, or when the T3 thread search tool misses archived, settled or subagent threads.
 license: AGPL-3.0-only
 ---
 
@@ -11,7 +11,8 @@ archived threads and subagent threads. It works in two stages:
 
 1. **Candidates (deterministic, no model calls).** Opens T3's
    `statev2.sqlite` read-only and scores each thread on its title, branch,
-   project and message text. Rare words count for more than common ones.
+   project and message text, plus, with `--commands` or `--outputs`, its
+   tool calls. Rare words count for more than common ones.
    Matches in the title, the whole query as a phrase, and messages that
    contain every word all rank higher. This stage takes a few seconds and
    costs nothing.
@@ -36,7 +37,9 @@ Useful options:
 | `"quoted phrase"` in the query | Match the phrase as one term |
 | `--project NAME` | Project id, name or workspace fragment; repeatable |
 | `--since 7d` / `--until 2026-12-01` | Updated on or after / created on or before (date, ISO time or age `12h`, `7d`, `2w`) |
-| `--role user` | Match only user (or `assistant`) messages |
+| `--role user` | Match only user (or `assistant`) messages; tool calls are not filtered by role |
+| `--commands` | Also search the commands agents ran: shell commands, tool names and arguments, edited file paths, web queries |
+| `--outputs` | Also search tool output: command output, tool results, edit diffs, web results |
 | `--exclude-archived`, `--top-level-only` | Skip settled threads, or subagent threads |
 | `--no-jev` | Stage 1 only: deterministic, offline, free |
 | `--dry-run` | Build and validate the Jev requests, print them, send nothing |
@@ -52,6 +55,40 @@ pass `--include-self`. Deleted threads are skipped unless you pass
 Each result shows the thread id. Open a result with the T3 tools (for
 example `t3_thread_read`) before you rely on it: the excerpts show why a
 thread matched, not what it decided.
+
+### Commands and output
+
+`--commands` and `--outputs` are off by default; use either or both. To
+find which thread ran a command:
+
+```bash
+python3 /path/to/t3-thread-search/scripts/t3_thread_search.py \
+  "curl 127.0.0.1:9100" --commands --since 3d --candidates 8
+```
+
+Results then also show the matching calls (`$` for a command, `=>` for
+output, with the tool's name), and Jev sees them as `tool_excerpts`. Leave
+the query's words unquoted: a quoted phrase must appear exactly as typed,
+so `"curl 127.0.0.1:9100"` would miss `curl -s 127.0.0.1:9100`.
+
+Tool calls come from T3's own record, the `turn_items` table in
+`statev2.sqlite`. Each call there carries the id of the T3 thread that made
+it, so every match maps to exactly one thread, with its title, project and
+a `t3-thread://` link. It covers Claude, Codex and OpenCode threads alike,
+including tool calls made inside a Claude subagent. The provider transcripts
+(`~/.claude/projects`, `~/.codex/sessions`) are never opened. Sessions
+started outside T3 can't be mapped to a thread, so they are never searched.
+
+**Cost and speed.** Tool calls make up most of the state file (several GB
+on a busy machine), so searching them is slower than searching messages.
+With a filter that leaves less than half the calls (`--since`,
+`--project`, `--top-level-only`, `--exclude-archived`), the runner reads only
+those threads' calls through T3's thread index. For example, `--since 2d`
+took about 20 s on this machine. A full scan reads the whole table in short
+reads. That took about 5 to 10 minutes here with a cold disk cache, and
+less once the file is cached. Narrow with `--since` or `--project` when
+you can. Jev's cost doesn't change much: each candidate adds at most 3
+snippets of 300 characters.
 
 For a quick lookup among active threads, the built-in T3 `t3_thread_search`
 tool is enough. Use this runner when you need to be thorough, for example
@@ -79,14 +116,35 @@ billed.
 - **Read-only.** The database is opened with `mode=ro` and
   `PRAGMA query_only`. Messages are read in short, bounded reads, so no
   long transaction blocks T3. Nothing is copied, cached or written.
-- **Only message text.** SQLite's word prefilter runs over each stored
-  message record. The runner then extracts and matches only the message's
-  `text` field and the thread's metadata. It never extracts attachments,
-  attachment context or tool output, and never opens T3's attachments
-  folder.
-- **Secrets are redacted** from everything printed or sent to Jev,
-  including API keys, tokens, private keys, passwords, credentials in URLs
-  and long opaque strings.
+- **Only message text unless you ask.** SQLite's word prefilter runs over
+  each stored message record. The runner then extracts and matches only the
+  message's `text` field and the thread's metadata. It never extracts
+  attachments or attachment context, and never opens T3's attachments
+  folder. Tool calls are read only with `--commands` or `--outputs`.
+- **Tool calls.** The runner reads only these turn-item types:
+  `command_execution`, `dynamic_tool`, `file_change`, `web_search` and
+  `file_search`. It never reads reasoning, plans or secret requests. From
+  each call it extracts only the command side (`--commands`) or the result
+  side (`--outputs`). It skips image and binary parts. A command or output
+  is capped at 100,000 characters before matching, cut at a word edge so no
+  partial secret is left behind. Each snippet is at most 300 characters,
+  with at most 3 per thread in the output and in what is sent to Jev.
+- **Credential reads are withheld.** When a call reads a credential store
+  or dumps the environment, its output is never matched, printed or sent.
+  Examples: `.env*`, `.netrc`, `.git-credentials`, `*.pem` or `*.key`,
+  `id_*` SSH keys, an `auth/`, `secrets/`, `.ssh/` or `.gnupg/` folder,
+  `env`, `printenv`, `pass show`, `gpg -d`, `/proc/*/environ`, and
+  `request_secret`. The redacted command stays searchable. The stats count
+  withheld outputs.
+- **Secrets are redacted** from everything printed or sent to Jev. This
+  covers API keys and tokens (OpenAI-style, GitHub, GitLab, Slack, AWS,
+  Google, Stripe, Hugging Face, npm, Tailscale, Matrix, JWTs), private-key
+  blocks, passwords and `name=value` or `"name": value` secrets, and
+  `KEY=value` environment variables whose name ends in a credential word.
+  It also covers HTTP `Authorization`, `Cookie` and `X-Api-Key` headers,
+  `--password` or `--token` flags, `curl -u user:pass`, credentials in URLs
+  and long opaque strings. The whole text is redacted before an excerpt is
+  cut from it.
 - **Built-in privacy denylist.** The runner always excludes particular
   threads and projects, matched by id or by workspace path. It also
   excludes every thread descended from a denied thread:
@@ -98,7 +156,25 @@ billed.
   It also drops every message that a denied thread sent into an allowed
   thread, delivered as a child notification or completion, or that mentions
   a denied thread's id. These are all filtered out in SQL before any title or
-  message text is read. A thread created while a search runs is skipped,
+  message text is read.
+
+  The same denylist applies to tool calls, and it is applied in SQL before
+  a call's content reaches the runner. Calls made by a denied thread or a
+  thread in a denied project are dropped. So is any call in an allowed
+  thread that contains any of these:
+  - a denied thread or project id, in any form: plain, %-encoded or
+    double-encoded, or just its uuid or hash (such as a `t3_thread_read` of
+    a denied thread);
+  - a denied workspace path, absolute, home-relative (`~/`, `$HOME/`,
+    `Documents/...`), relative to its parent (`Relationship/...`) or in
+    Claude's dashed project-folder form
+    (`-home-user-Documents-Relationship`);
+  - a T3 worktree of a denied project (`worktrees/<Project>-...`), or a
+    denied thread's worktree path;
+  - T3's `userdata/attachments/` folder.
+
+  Calls whose thread is missing from T3's thread table can't be checked, so
+  they are counted ("unmapped tool calls skipped unread") and never read. A thread created while a search runs is skipped,
   because it was not checked against the denylist. The denylist is set in the
   script and can't be switched off. You can add exclusions in
   `~/.config/agent-skills/config.json` (or the file `AGENT_SKILLS_CONFIG`
@@ -119,8 +195,13 @@ with `unsupported_state_schema` on an older one.
 
 ## Limits
 
-- Only messages are searched; tool calls, command output and plans are not.
-  This keeps a search to seconds on a large state file.
+- By default only messages are searched. Add `--commands` or `--outputs` for
+  tool calls; plans and reasoning are never searched.
+- The path check on tool calls matches text, so a command that reaches a
+  denied folder without naming it in one of those forms is not caught, for
+  example `cd ~/Documents/Relationship` in one call and `cat notes.md` in
+  the next. T3 may also shorten very long tool output in its own
+  record, so a match that would fall in the dropped part isn't found.
 - Words of up to three letters (such as `ci` or `key`) match only as whole
   words. One- and two-letter words are left out of the message prefilter,
   so in messages they count only alongside a longer word. They still count

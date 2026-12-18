@@ -32,7 +32,7 @@ class AgentPolicyTests(unittest.TestCase):
                  *sorted((ORG / "references").glob("*.md"))]
         files.extend(ROOT / name / "SKILL.md" for name in (
             "implementation", "handoff", "grilling", "openai-ui-design",
-            "frontend-design", "web-design", "jev", "github-footer"))
+            "frontend-design", "web-design", "github-footer"))
         for path in files:
             with self.subTest(file=path.relative_to(ROOT)):
                 text = path.read_text()
@@ -86,9 +86,15 @@ class AgentPolicyTests(unittest.TestCase):
         target = json.loads(re.search(r"`target` set to `(.+?)`", source)[1])
         self.assertEqual(target, SOL)
 
-    def test_no_external_design_or_judgment_routing(self):
-        self.assertIn("allow_implicit_invocation: false", (ROOT / "jev/agents/openai.yaml").read_text())
-        self.assertIn("--validate-only", (ROOT / "jev/SKILL.md").read_text())
+    def test_jev_is_model_agnostic(self):
+        # Jev is a generic skill for any model: it carries no agent routing.
+        for path in (ROOT / "jev").rglob("*.md"):
+            with self.subTest(file=path.relative_to(ROOT)):
+                lowered = path.read_text().lower()
+                self.assertNotRegex(lowered, r"claude|codex|gpt-|opus|luna|model rule|temporary override")
+
+    def test_no_external_design_routing(self):
+        # Jev is exempt: calling Jev through OpenRouter is the point of that skill.
         for path in (ROOT / "openai-ui-design/SKILL.md", ROOT / "web-design/SKILL.md",
-                     ROOT / "openai-ui-design/agents/openai.yaml", ROOT / "jev/SKILL.md"):
+                     ROOT / "openai-ui-design/agents/openai.yaml"):
             self.assertNotRegex(path.read_text().lower(), r"opencode run|openrouter|\bglm\b")

@@ -15,8 +15,9 @@ Local preferences can also live in `~/.config/agent-skills/config.json` under
 `tailscale-share`, with optional `tailnet` and `root` fields. Environment variables
 take precedence. `AGENT_SKILLS_CONFIG` selects a different local config file.
 
-To build an HTML report, explanation, or visualization before publishing it,
-use the sibling [`to-report`](../to-report/SKILL.md) skill.
+HTML pages are built with the sibling [`html-artifact`](../html-artifact/SKILL.md)
+skill (reports via [`to-report`](../to-report/SKILL.md), mocks via
+[`mock`](../mock/SKILL.md)). Publish the build's `dist/` folder.
 
 ## Publish
 

@@ -10,10 +10,11 @@ and pinned revisions.
 | [web-design](web-design/SKILL.md) | Recommend and discuss a Bun/Tailwind v4 React stack, then build; optional self-hosted Convex bundle. |
 | [frontend-design](frontend-design/SKILL.md) | Design and implement a deliberate visual interface. |
 | [openai-ui-design](openai-ui-design/SKILL.md) | Keep UI design in Codex and verify the interface. |
-| [jev](jev/SKILL.md) | Inspect decision formats offline. External inference is disabled by policy. |
+| [jev](jev/SKILL.md) | Delegate typed semantic decisions and batches to Jev, with a portable Python client. |
 | [reference-projects](reference-projects/SKILL.md) | Locate, clone, and safely refresh reference checkouts for code inspection. |
 | [tailscale-share](tailscale-share/SKILL.md) | Publish static artifacts privately through Serve or publicly through Funnel. |
-| [to-report](to-report/SKILL.md) | Build a Tailwind v4 HTML report and publish a clickable tailnet link. |
+| [html-artifact](html-artifact/SKILL.md) | Build one self-contained `index.html` from React, strict TypeScript and Tailwind v4 with Bun. |
+| [to-report](to-report/SKILL.md) | Build an HTML report with html-artifact and publish a clickable tailnet link. |
 | [recipes](recipes/SKILL.md) | Write recipes to a standard (quantities in every method step) and publish them as an indexed HTML site. |
 | [journal](journal/SKILL.md) | Track items (bugs, follow-ups, ideas, decisions) in a per-project journal with statuses, published as a stable HTML link. |
 | [matrix-notify](matrix-notify/SKILL.md) | Send personal Matrix notifications and tailnet links, including in encrypted rooms. |
@@ -129,9 +130,10 @@ a user request and uses a separate Funnel endpoint. Running the helper modifies
 that local sharing configuration; merely installing or reading the skill does
 not publish anything.
 
-The HTML starter uses Tailwind v4's browser package for prototypes. The skill
-also describes compiling CSS for durable or offline artifacts. Git is needed
-for reference-repository workflows.
+HTML artifacts (reports and mocks) need Bun: `bun run build` compiles React,
+TypeScript and Tailwind v4 at build time into one self-contained `index.html`
+with no CDN or runtime fetches. Git is needed for reference-repository
+workflows.
 
 Matrix notifications use the pinned `matrix-nio[e2e]` dependency. Run
 `matrix-notify/scripts/setup.sh`, copy its `.env.example` to a private env file,

@@ -1,0 +1,3 @@
+[install]
+# bun-plugin-tailwind lists bun as a peer; the bun on PATH already provides it.
+peer = false

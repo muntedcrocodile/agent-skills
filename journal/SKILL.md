@@ -68,9 +68,10 @@ rebuild the HTML after editing the template.
 ## Share the journal
 
 Make and publish the page with the sibling
-[`to-report`](../to-report/SKILL.md) skill. The journal uses this skill's
-template in place of to-report's starter file. Follow to-report's "Save,
-check, publish" steps for `index.html` (path printed by `journal.py path`). Use
+[`to-report`](../to-report/SKILL.md) skill. The journal renders its own
+`index.html` from this skill's template instead of an `html-artifact` build.
+Follow to-report's check and publish steps for that file (path printed by
+`journal.py path`). Use
 the name `journal-<project-slug>` with `--replace`, so each project keeps one
 stable link that updates in place:
 

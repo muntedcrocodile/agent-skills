@@ -31,7 +31,7 @@ class AgentPolicyTests(unittest.TestCase):
                  *sorted((ORG / "roles").glob("*.md")),
                  *sorted((ORG / "references").glob("*.md"))]
         files.extend(ROOT / name / "SKILL.md" for name in (
-            "implementation", "handoff", "grilling", "openai-ui-design",
+            "implementation", "grilling", "openai-ui-design",
             "frontend-design", "web-design", "github-footer"))
         for path in files:
             with self.subTest(file=path.relative_to(ROOT)):
@@ -73,7 +73,7 @@ class AgentPolicyTests(unittest.TestCase):
     def test_organisation_files_carry_delegate_targets(self):
         files = [ORG / "SKILL.md", *sorted((ORG / "roles").glob("*.md")),
                  *sorted((ORG / "assets/briefs").glob("*.md")),
-                 ROOT / "implementation/SKILL.md", ROOT / "handoff/SKILL.md"]
+                 ROOT / "implementation/SKILL.md"]
         for path in files:
             with self.subTest(file=path.relative_to(ROOT)):
                 targets = [json.loads(match) for match in re.findall(r"`(\{\"providerInstanceId\".+?\})`", path.read_text())]

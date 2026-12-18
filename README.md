@@ -11,6 +11,7 @@ and pinned revisions.
 | [frontend-design](frontend-design/SKILL.md) | Design and implement a deliberate visual interface. |
 | [openai-ui-design](openai-ui-design/SKILL.md) | Keep UI design in Codex and verify the interface. |
 | [jev](jev/SKILL.md) | Delegate typed semantic decisions and batches to Jev, with a portable Python client. |
+| [t3-thread-search](t3-thread-search/SKILL.md) | Search T3 Code threads read-only, then rank candidates with live Jev and report the cost. |
 | [reference-projects](reference-projects/SKILL.md) | Locate, clone, and safely refresh reference checkouts for code inspection. |
 | [tailscale-share](tailscale-share/SKILL.md) | Publish static artifacts privately through Serve or publicly through Funnel. |
 | [html-artifact](html-artifact/SKILL.md) | Build one self-contained `index.html` from React, strict TypeScript and Tailwind v4 with Bun. |
@@ -24,7 +25,6 @@ and pinned revisions.
 | [implementation](implementation/SKILL.md) | Manage subagents implementing a spec, integrate their work, and verify complete coverage. |
 | [agent-organisation](agent-organisation/SKILL.md) | Run a hierarchy of T3 agent threads: MMA, project managers, milestone leads, a PR review manager and subagents. |
 | [github-footer](github-footer/SKILL.md) | Sign each GitHub post with the agent's thread, model creator, model and thinking level. |
-| [handoff](handoff/SKILL.md) | Capture conversation context for another agent to continue. |
 | [wait-what](wait-what/SKILL.md) | Re-explain a technical issue in simplified English using the project's glossary. |
 | [grilling](grilling/SKILL.md) | Supporting interview discipline used by grill-with-docs. |
 | [domain-modeling](domain-modeling/SKILL.md) | Supporting terminology, glossary, and decision-record discipline used by grill-with-docs. |

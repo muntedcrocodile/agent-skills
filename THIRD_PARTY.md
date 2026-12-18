@@ -11,6 +11,8 @@ The following skills are imported or adapted from [Matt Pocock’s skills](https
 
 These directories, including supporting Markdown files, retain the MIT license below. Other original skills use the repository’s AGPL-3.0-only license.
 
+`mock/` is an original AGPL-3.0-only skill, but its separation of pure logic from the UI, its logic-demo layout and its variant switching are adapted from [skills/engineering/prototype/](https://github.com/mattpocock/skills/tree/61703f8f7/skills/engineering/prototype) at revision `61703f8f7`, which is under the MIT license below.
+
 MIT License
 
 Copyright (c) 2026 Matt Pocock

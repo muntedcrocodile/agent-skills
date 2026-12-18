@@ -15,6 +15,7 @@ and pinned revisions.
 | [tailscale-share](tailscale-share/SKILL.md) | Publish static artifacts privately through Serve or publicly through Funnel. |
 | [html-artifact](html-artifact/SKILL.md) | Build one self-contained `index.html` from React, strict TypeScript and Tailwind v4 with Bun. |
 | [to-report](to-report/SKILL.md) | Build an HTML report with html-artifact and publish a clickable tailnet link. |
+| [mock](mock/SKILL.md) | Build a playable html-artifact mock with a refine panel, publish it and refine it with the owner. |
 | [recipes](recipes/SKILL.md) | Write recipes to a standard (quantities in every method step) and publish them as an indexed HTML site. |
 | [journal](journal/SKILL.md) | Track items (bugs, follow-ups, ideas, decisions) in a per-project journal with statuses, published as a stable HTML link. |
 | [matrix-notify](matrix-notify/SKILL.md) | Send personal Matrix notifications and tailnet links, including in encrypted rooms. |

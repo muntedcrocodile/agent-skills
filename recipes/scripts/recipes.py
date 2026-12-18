@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+from urllib.parse import urlsplit
 
 SKILL = Path(__file__).resolve().parents[1]
 ASSETS = SKILL / "assets"
@@ -100,6 +101,16 @@ def validate(recipe: dict, known: set[str], errors: list[str], warnings: list[st
             errors.append(f"{where}: ingredient {iid!r} has no quantity (use prep 'to taste' if that is the amount)")
         if item.get("recipe") and item["recipe"] not in known:
             errors.append(f"{where}: ingredient {iid!r} links to unknown recipe {item['recipe']!r}")
+
+    for section in recipe.get("sections", []):
+        if "url" in section:
+            url = section["url"]
+            try:
+                parsed = urlsplit(url) if isinstance(url, str) else None
+                if not parsed or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
+                    raise ValueError
+            except ValueError:
+                errors.append(f"{where}: section link must be an HTTPS URL without credentials")
 
     used: set[str] = set()
     for number, step in enumerate(recipe.get("method", []), 1):
@@ -192,6 +203,9 @@ def render_sections(recipe: dict, titles: dict[str, str], prefix: str) -> str:
         body = f"<ul>{items}</ul>" if items else ""
         if section.get("text"):
             body = f'<p>{inline(section["text"], ids, titles, prefix)}</p>' + body
+        if section.get("url"):
+            url = esc(section["url"])
+            body += f'<p><a href="{url}">{url}</a></p>'
         out.append(f'<section class="extra"><h2>{esc(section["heading"])}</h2>{body}</section>')
     return "\n".join(out)
 

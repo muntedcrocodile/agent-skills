@@ -40,6 +40,18 @@ class RecipeTests(unittest.TestCase):
         self.assertIn('href="dish/"', (out / "index.html").read_text())
         self.assertTrue((out / "template/index.html").exists())
 
+    def test_source_links_are_escaped_and_require_https(self) -> None:
+        source = {"heading": "Source", "url": "https://example.org/dish?a=1&b=2"}
+        self.write(recipe("dish", "Add {butter}.", sections=[source]))
+        out = self.library / "site"
+        self.assertEqual(recipes.build(self.library, out), [])
+        self.assertIn('href="https://example.org/dish?a=1&amp;b=2"', (out / "dish/index.html").read_text())
+        for url in ("javascript:alert(1)", "https://", "https://name:pass@example.org", "https://["):
+            source["url"] = url
+            self.write(recipe("dish", "Add {butter}.", sections=[source]))
+            with self.assertRaisesRegex(recipes.RecipeError, "HTTPS"):
+                recipes.build(self.library, out)
+
     def test_unused_unknown_and_unquantified_ingredients_are_reported(self) -> None:
         self.write(recipe("dish", "Add {flour} and [[missing]]."))
         self.write(recipe("vague", "Add {butter:some butter}."))

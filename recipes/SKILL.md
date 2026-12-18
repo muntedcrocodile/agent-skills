@@ -57,7 +57,10 @@ writing it down, and show the working in a note when it isn't obvious.
     {"title": "Make the roux", "text": "Melt {butter} over medium-low heat..."},
     {"text": "Stir in {cheese:half the cheddar (100 g)}, then see [[other-slug]]."}
   ],
-  "sections": [{"heading": "Troubleshooting", "text": "Optional intro.", "items": ["..."]}]
+  "sections": [
+    {"heading": "Troubleshooting", "text": "Optional intro.", "items": ["..."]},
+    {"heading": "Source", "text": "Adapted from the original recipe.", "url": "https://example.org/recipe/"}
+  ]
 }
 ```
 
@@ -71,14 +74,24 @@ when a custom mention has no quantity in it. Section items use the same syntax.
 
 1. Run `recipes.py new <slug> --title "..."` to create a skeleton, or edit an existing
    `<library>/recipes/<slug>.json`. Keep the slug short and stable, because it is the page URL.
-2. Run `recipes.py build`. Fix every error and warning, then build again.
+2. Read the `recipes` settings from the local config above. For the configured
+   library, use `bash "<public_site.build_script>"` when set to preserve its theme.
+   Otherwise run `recipes.py build`. Fix every error and warning, then build again.
 3. Check a page in a browser if one is available. On narrow screens the ingredients sit above the method;
    on wide screens they sit in a column beside it.
-4. Publish the whole `<library>/site` directory with the sibling
-   [`tailscale-share`](../tailscale-share/SKILL.md) skill, using the slug in
-   `recipes.slug` (default `recipes`) and `--replace`. This updates the
-   site in place, so its link never changes. Reply with the index link and each
-   changed recipe's link (`<index>/<slug>/`).
+4. For additions and edits to the configured library, publish to
+   `recipes.public_site.url` by default with `bash "<public_site.publish_script>"`.
+   This is the owner's standing public destination for that collection. Publish
+   only the generated static site. Skip publishing for drafts, private requests,
+   and alternate libraries. If the public settings are missing or deployment
+   fails, report the problem without switching to a tailnet share.
+5. Check the live index and each changed recipe over HTTPS. Return the public
+   index and direct recipe links (`<index>/<slug>/`). For adapted recipes, credit
+   the author and include the original HTTPS link in a Source section.
+
+Keep the public URL and absolute Bash script paths in the local config under
+`recipes.public_site` (`url`, `build_script`, `publish_script`). The publisher
+updates the same site in place. Keep server details and credentials out of this skill.
 
 Don't edit `site/` by hand, because the next build replaces it. To change the look,
 edit `assets/` (`recipe.html`, `index.html`, `style.css`, `recipe.js`). To change the

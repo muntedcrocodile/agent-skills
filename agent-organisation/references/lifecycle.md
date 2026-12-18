@@ -164,10 +164,9 @@ The project manager checks the PR against:
 - the sequence.
 
 It merges with a merge commit, or sends the PR back to the PR review manager
-with a comment. A merge into `dev` triggers no build. The owner sees the work
-in the next interim dev build, and it reaches the main branch with the
-`dev` → main PR after the owner approves such a build (see
-[pr-workflow.md](pr-workflow.md)).
+with a comment. A merge into `dev` triggers no build. The owner sees the work in the next
+optimised build, made only when the owner asks, together with the `dev` →
+main PR and its full gate (see [pr-workflow.md](pr-workflow.md)).
 
 ## 11. Final report and close
 

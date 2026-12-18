@@ -77,26 +77,23 @@ Projects that want speed run a `dev` branch between the milestones and the
 main branch. The owner sets this up per project; record it in the project's
 `decisions.md` and `AGENTS.md`.
 
-- **Into `dev`: fast.** PRs into `dev` get the normal review (several rounds
-  are fine) and the project manager's meta-review, but no long CI run and no
-  build on merge.
-- **Interim dev builds.** When a batch of owner-facing fixes has landed, the
-  project manager asks a lead to build `dev`'s head with a light check (see
-  below) and hands the owner a command to run it. The owner tests it and
-  sends feedback, which becomes the next round of work.
-- **Promotion to the main branch.** Only after the owner approves an interim
-  dev build does the project manager open a `dev` → main PR. That PR runs the
-  full gate: full CI and the long run (UI smoke, packaging, benches, long
-  property tests). Fixes it needs land on `dev` by PR first; then the
-  promotion PR is updated.
+- **Into `dev`: fast and small.** PRs into `dev` get the normal review
+  (several rounds are fine) and the project manager's meta-review. Their only
+  checks are small, unoptimised (dev-profile) builds, lints and tests of the
+  packages the PR changed. No CI, no optimised or release build, and no build
+  on merge.
+- **Optimised build and promotion, only when the owner asks.** When the
+  owner's last round of feedback is addressed on `dev` and the owner asks for
+  a build, the project manager opens a `dev` → main PR. It runs the full
+  gate (full CI and the long run: UI smoke, packaging, benches, long property
+  tests), and a lead makes the optimised owner build from the same head. The
+  owner tests that build. The project manager merges to the main branch after
+  the owner approves it and the gate is green. Fixes land on `dev` by PR
+  first; then the promotion PR is updated.
+- Nobody starts an optimised build the owner didn't ask for. It rebuilds
+  every dependency with full optimisation and holds the machine for most of
+  an hour.
 - Without a `dev` branch, PRs go straight to the main branch with full CI.
-
-**Light check for an interim build** (one lead, once per build, not per
-merge): formatter; build; linter and tests of the packages changed since the
-last build; the root package's integration tests only if it or a package
-split from it changed; one default UI-smoke mode; then the owner-profile
-build itself. A failure here goes back to the owning lead as a fix PR into
-`dev`.
 
 **Freeze gate scripts.** Run each gate from a copy of the gate script frozen
 for that commit (for example `<org-dir>/<lead>/gates/<sha>/gate.sh`). Editing
@@ -112,7 +109,7 @@ Run it once, when the branch is ready, not after every child merge:
 
 Don't run the full build or test suite, because CI does. List in the PR what
 you ran and what you left to CI. For a PR into `dev` this gate is the whole
-check; nothing runs after it until the next interim build.
+check; nothing runs after it until the owner asks for the next optimised build.
 
 ## Review findings
 

@@ -67,11 +67,12 @@ leads do that through their own subagents.
     coordination and merge operations on `claude-opus-5-5`.
   - Merge it or send it back. Nothing merges without you, into `dev` or the
     main branch; leads never merge.
-- **Builds for the owner.** Decide when `dev` has enough owner-facing fixes
-  for an interim build, ask a lead to run the light check and build it (see
-  [references/pr-workflow.md](../references/pr-workflow.md)), verify the
-  build starts, and send the owner the command. After the owner approves a
-  build, open the `dev` → main PR and see it through the full gate.
+- **Builds for the owner, only when asked.** Tell the owner when their last
+  round of feedback is addressed on `dev`. When they ask for a build, open
+  the `dev` → main PR (full CI and long run), have a lead make the optimised
+  owner build from its head, verify it starts, and send the owner the
+  command. Merge after the owner approves it and the gate is green (see
+  [references/pr-workflow.md](../references/pr-workflow.md)).
 - **The roster and org directory.** Keep [`roster.md`](../assets/roster.md)
   current: every lead, its thread link, branch, status and brief.
 - **Infrastructure the project shares**, such as CI runners, build caches and

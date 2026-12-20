@@ -11,17 +11,6 @@ ASTRA = {"providerInstanceId": "codex", "model": "gpt-6.3-astra",
 SOL = {"providerInstanceId": "codex", "model": "gpt-6.2-sol",
        "options": {"reasoningEffort": "xhigh", "serviceTier": "default"}}
 OPUS = {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "high"}}
-# The owner's dated Opus override (OpenAI usage limit). Only this exact block is
-# allowed, it must sit above the permanent rule, and it expires on its stated date.
-OVERRIDE = " ".join("""
-**Temporary override until 2026-12-22 16:11 AEDT (OpenAI usage reset; owner,
-18 Dec):** route implementation, design and review roles straight to Claude
-`claude-opus-5-5` without trying Codex first. Use target
-`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`.
-Implementers and design use effort high. Reviews use effort medium, or high
-for large or risky diffs. Management is unchanged. After the reset the
-Astra/Sol routing below applies again. Never use Luna.
-""".split())
 
 
 class AgentPolicyTests(unittest.TestCase):
@@ -61,14 +50,6 @@ class AgentPolicyTests(unittest.TestCase):
                 self.assertNotRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=(?!xhigh)")
                 self.assertNotIn("reasoningeffort=high", lowered)
                 self.assertNotIn("never fall back", lowered)
-                # A temporary override is allowed only as the exact dated block,
-                # once, above the permanent rule it suspends.
-                marker = "**Temporary override"
-                self.assertLessEqual(normalized.count(marker), 1)
-                self.assertEqual(normalized.count(marker), normalized.count(OVERRIDE))
-                if marker in normalized:
-                    self.assertIn("2026-12-22", OVERRIDE)
-                    self.assertLess(normalized.index(OVERRIDE), normalized.index("Model rule (owner)"))
 
     def test_organisation_files_carry_delegate_targets(self):
         files = [ORG / "SKILL.md", *sorted((ORG / "roles").glob("*.md")),

@@ -13,14 +13,6 @@ machine.
 
 ## Models and effort
 
-**Temporary override until 2026-12-22 16:11 AEDT (OpenAI usage reset; owner,
-18 Dec):** route implementation, design and review roles straight to Claude
-`claude-opus-5-5` without trying Codex first. Use target
-`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`.
-Implementers and design use effort high. Reviews use effort medium, or high
-for large or risky diffs. Management is unchanged. After the reset the
-Astra/Sol routing below applies again. Never use Luna.
-
 Model rule (owner). Management (MMA, project managers, milestone leads, PR
 review managers): Claude `claude-opus-5-5`, effort high. Implementation,
 fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
@@ -48,9 +40,7 @@ owner-reserved decisions and actual permissions. All holds remain in force.
 
 Verify each route against the live catalog. Include the model and options
 in every brief. Pass an explicit target on every delegation; never rely on
-the manager's own model. Until 2026-12-22 16:11 AEDT the temporary override
-above sends implementation, design and reviews to the last target below.
-Reviews and audits:
+the manager's own model. Reviews and audits:
 
 ```json
 {"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}

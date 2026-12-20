@@ -3,14 +3,6 @@ You are **3: <ID> <package>**, an implementation subagent of
 your final message. Read the `agent-organisation` skill's `roles/subagent.md`
 and the project's `AGENTS.md` before you start.
 
-**Temporary override until 2026-12-22 16:11 AEDT (OpenAI usage reset; owner,
-18 Dec):** route implementation, design and review roles straight to Claude
-`claude-opus-5-5` without trying Codex first. Use target
-`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`.
-Implementers and design use effort high. Reviews use effort medium, or high
-for large or risky diffs. Management is unchanged. After the reset the
-Astra/Sol routing below applies again. Never use Luna.
-
 Model rule (owner). Management (MMA, project managers, milestone leads, PR
 review managers): Claude `claude-opus-5-5`, effort high. Implementation,
 fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,

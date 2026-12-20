@@ -6,14 +6,6 @@ license: AGPL-3.0-only
 
 # Frontend design
 
-**Temporary override until 2026-12-22 16:11 AEDT (OpenAI usage reset; owner,
-18 Dec):** route implementation, design and review roles straight to Claude
-`claude-opus-5-5` without trying Codex first. Use target
-`{"providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}`.
-Implementers and design use effort high. Reviews use effort medium, or high
-for large or risky diffs. Management is unchanged. After the reset the
-Astra/Sol routing below applies again. Never use Luna.
-
 Model rule (owner): management roles use Claude `claude-opus-5-5`, effort
 high. Implementation, fixes, 3D/CAD design and SVG/vector/mock design use
 Codex `gpt-6.3-astra` with `reasoningEffort=medium`; every review or audit

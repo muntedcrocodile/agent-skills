@@ -16,11 +16,11 @@ machine.
 Model rule (owner). Management (MMA, project managers, milestone leads, PR
 review managers): Claude `claude-opus-5-5`, effort high. Implementation,
 fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
-`reasoningEffort=medium`, `serviceTier=default`; `delegate_task` target
-`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}`.
-Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=xhigh`,
+`reasoningEffort=high`, `serviceTier=default`; `delegate_task` target
+`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high","serviceTier":"default"}}`.
+Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=high`,
 `serviceTier=default`; target
-`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`.
+`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high","serviceTier":"default"}}`.
 The lead verifies each finding before acting on it. Never use Luna.
 Only approved fallback: when a Codex delegation fails because the OpenAI
 usage limit is hit, run that role on Claude `claude-opus-5-5`, target
@@ -43,13 +43,13 @@ in every brief. Pass an explicit target on every delegation; never rely on
 the manager's own model. Reviews and audits:
 
 ```json
-{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}
+{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high","serviceTier":"default"}}
 ```
 
 Implementation, fixes and design:
 
 ```json
-{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}
+{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high","serviceTier":"default"}}
 ```
 
 Management roles, and any Codex role whose delegation fails on the OpenAI

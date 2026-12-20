@@ -8,8 +8,8 @@ license: AGPL-3.0-only
 
 Model rule (owner): management roles use Claude `claude-opus-5-5`, effort
 high. Implementation, fixes, 3D/CAD design and SVG/vector/mock design use
-Codex `gpt-6.3-astra` with `reasoningEffort=medium`; every review or audit
-uses Codex `gpt-6.2-sol` with `reasoningEffort=xhigh`, and the lead verifies
+Codex `gpt-6.3-astra` with `reasoningEffort=high`; every review or audit
+uses Codex `gpt-6.2-sol` with `reasoningEffort=high`, and the lead verifies
 each finding before acting on it. Codex work uses `serviceTier=default`.
 Never use Luna. Preserve permissions. Only approved fallback: when a Codex
 delegation fails because the OpenAI usage limit is hit, run that role on

@@ -3,11 +3,11 @@
 Model rule (owner). Management (MMA, project managers, milestone leads, PR
 review managers): Claude `claude-opus-5-5`, effort high. Implementation,
 fixes, 3D/CAD design and SVG/vector/mock design: Codex `gpt-6.3-astra`,
-`reasoningEffort=medium`, `serviceTier=default`; `delegate_task` target
-`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"medium","serviceTier":"default"}}`.
-Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=xhigh`,
+`reasoningEffort=high`, `serviceTier=default`; `delegate_task` target
+`{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high","serviceTier":"default"}}`.
+Every review or audit: Codex `gpt-6.2-sol`, `reasoningEffort=high`,
 `serviceTier=default`; target
-`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`.
+`{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high","serviceTier":"default"}}`.
 The lead verifies each finding before acting on it. Never use Luna.
 Only approved fallback: when a Codex delegation fails because the OpenAI
 usage limit is hit, run that role on Claude `claude-opus-5-5`, target
@@ -44,11 +44,11 @@ don't.
 2. **Plan the review from metadata only.**
    - Use one reviewer for a small PR. For a large one, use two or three, split
      by area or package.
-   - Set each reviewer explicitly to Codex `gpt-6.2-sol` at xhigh regardless of PR size.
+   - Set each reviewer explicitly to Codex `gpt-6.2-sol` at high regardless of PR size.
      Use the same settings for every delta review and replacement reviewer.
 3. **Start reviewers at once.** Don't wait for CI. Call `delegate_task` with:
    - role `review`;
-   - `target` set to `{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"xhigh","serviceTier":"default"}}`;
+   - `target` set to `{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high","serviceTier":"default"}}`;
    - title `3: PR #N review: <area>`;
    - the brief [`assets/briefs/reviewer.md`](../assets/briefs/reviewer.md),
      filled in.

@@ -7,9 +7,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 ORG = ROOT / "agent-organisation"
 ASTRA = {"providerInstanceId": "codex", "model": "gpt-6.3-astra",
-         "options": {"reasoningEffort": "medium", "serviceTier": "default"}}
+         "options": {"reasoningEffort": "high", "serviceTier": "default"}}
 SOL = {"providerInstanceId": "codex", "model": "gpt-6.2-sol",
-       "options": {"reasoningEffort": "xhigh", "serviceTier": "default"}}
+       "options": {"reasoningEffort": "high", "serviceTier": "default"}}
 OPUS = {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "high"}}
 
 
@@ -27,8 +27,8 @@ class AgentPolicyTests(unittest.TestCase):
                 text = path.read_text()
                 normalized = " ".join(text.split())
                 for setting in ("Claude `claude-opus-5-5`", "Codex `gpt-6.3-astra`",
-                                "reasoningEffort=medium", "Codex `gpt-6.2-sol`",
-                                "reasoningEffort=xhigh", "serviceTier=default", "Never use Luna.",
+                                "reasoningEffort=high", "Codex `gpt-6.2-sol`",
+                                "reasoningEffort=high", "serviceTier=default", "Never use Luna.",
                                 "verifies each finding", "Only approved fallback",
                                 "OpenAI usage limit is hit", "stop and report", "Preserve permissions",
                                 "every child, reviewer and handoff brief"):
@@ -44,11 +44,13 @@ class AgentPolicyTests(unittest.TestCase):
                 models = set(re.findall(r"gpt-\d[\w.]*-[a-z]+", lowered))
                 self.assertLessEqual(models, {"gpt-6.3-astra", "gpt-6.2-sol"})
                 # Each model is bound to its own effort: a swapped or stale effort fails.
-                self.assertRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=medium")
-                self.assertRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=xhigh")
-                self.assertNotRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=(?!medium)")
-                self.assertNotRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=(?!xhigh)")
-                self.assertNotIn("reasoningeffort=high", lowered)
+                self.assertRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=high")
+                self.assertRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=high")
+                self.assertNotRegex(normalized, r"gpt-6\.3-astra`?,?(?: with)? `?reasoningEffort=(?!high)")
+                self.assertNotRegex(normalized, r"gpt-6\.2-sol`?,?(?: with)? `?reasoningEffort=(?!high)")
+                # The owner moved both to high on 20 Dec; the old efforts must not linger.
+                self.assertNotIn("reasoningeffort=medium", lowered)
+                self.assertNotIn("reasoningeffort=xhigh", lowered)
                 self.assertNotIn("never fall back", lowered)
 
     def test_organisation_files_carry_delegate_targets(self):

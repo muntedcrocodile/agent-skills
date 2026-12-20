@@ -26,7 +26,13 @@ For arbitrary generated text, use a file or stdin (`send --file -`) so shell
 expansion cannot alter the message. Use a short title/context, the result, and
 any useful link. A successful JSON result includes `status: sent` and an
 `event_id`; that means the homeserver accepted it, not that the user read it.
-After sending, acknowledge delivery briefly in the current conversation.
+
+Always sign each message with your name so the user knows which agent sent it.
+Reuse the footer from the sibling [`github-footer`](../github-footer/SKILL.md)
+skill with the same fields and rules: thread title, model creator, model and
+verified thinking level. Matrix messages go out as plain text, so put it on
+its own last line without the `<sub>` tags or the `---` rule, for example
+`🤖 2: PR review manager · Anthropic claude-opus-5-5 · thinking high`.
 
 For a **complex or long breakdown**, create a standalone HTML file with the
 sibling [`to-report`](../to-report/SKILL.md) skill, publish it using

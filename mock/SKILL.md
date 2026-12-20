@@ -55,12 +55,16 @@ A side panel, "Try and refine", with one control per open parameter:
   range (min ≥ max), clamp the value, and get an accent outline when changed.
 - **Selects and checkboxes** for discrete choices and the variant.
 - **Reset** restores defaults and default limits.
-- **"Copy settings for an agent"** copies a plain-text summary and shows only
-  "Copied". It holds the mock's name, version, URL and source path; every value
-  with its unit; each slider's limits, noting owner changes and your starting
-  limits; the defaults; theme and variant; and a closing "Changed from the
-  defaults: …". Without a clipboard, show the text in a prompt.
+- **"Copy settings for an agent"** and **"Copy notes"** copy the same text.
+  Use `useAgentContext` and its `copyForAgent` helper (see
+  [Reader notes](../html-artifact/SKILL.md#reader-notes)). `ReaderNotes` adds
+  the mock's name, version, URL and source path, then appends the owner's
+  notes and references after the settings. Include every value with its unit,
+  slider limits with owner changes and starting limits, defaults, theme,
+  variant and "Changed from the defaults: …". Show only "Copied" on success.
+  The helper falls back to a prompt.
 
+Give each refine control and key mock element a unique, stable `data-ref`.
 Add a short "how it works" list and a hint line explaining whatever is under
 the pointer.
 
@@ -79,7 +83,9 @@ Playwright test. **Publish as soon as the build passes**: the owner seeing the
 mock early matters more than polish. Write and run the test after publishing.
 It opens `dist/index.html` at 1440 and 390 wide, drives every control as the
 owner would (refine limits and copy included), asserts behaviour rather than
-pixels and fails on any page error. Name steps in plain words; they become the
+pixels and fails on any page error. Pick a refine control in a note, edit the
+control and check that both buttons copy identical settings, notes and
+references with the new value. Name steps in plain words; they become the
 spec's acceptance checklist.
 
 ## 7. Publish and refine

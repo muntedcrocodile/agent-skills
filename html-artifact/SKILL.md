@@ -33,6 +33,31 @@ archived as is.
    [`tailscale-share`](../tailscale-share/SKILL.md). Never publish the
    workspace: it holds `node_modules` and sources.
 
+## Reader notes
+
+The template wraps `App` in `ReaderNotes` in `src/main.tsx`. Alt+N toggles
+the sidebar and Alt+P picks a reference. Readers can also select text to
+quote it. Notes stay in this browser, keyed by page path and title.
+
+**Copy notes** gives an agent the title and URL, the note as written and a
+list of its `[#n]` references with locators, quotes and live control values.
+Pass `sourcePath` and `version` to `ReaderNotes` when known. Give items readers
+might cite a stable, unique `data-ref`, especially in charts and sortable lists.
+Existing IDs work too. Use a record key that survives reordering.
+
+Keep `ReaderNotes` on mocks. In the component that owns the settings, even
+when the refine panel is closed, register the settings text without a header.
+Both copy buttons then put it before the notes and references.
+
+```tsx
+import { useAgentContext } from "./notes/ReaderNotes";
+
+// In App
+const { copyForAgent, copied } = useAgentContext(() => settingsSummary(settings, limits));
+// In the refine panel
+<button onClick={copyForAgent}>{copied ? "Copied" : "Copy settings for an agent"}</button>
+```
+
 ## Rules
 
 - **Real content.** No template text, placeholder names or example data left
